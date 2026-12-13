@@ -457,6 +457,26 @@ void test("a corrupt job record is skipped and the other jobs load", async () =>
   }
 });
 
+void test("a job-name with controls is filtered and truncated at a character boundary", async () => {
+  const p = await start("names");
+  try {
+    const name = attr.name("job-name", `bell\u0007name${"é".repeat(200)}`);
+    const id = jobId(
+      await ipp(p, message(p, Op.printJob, [pdfFormat, name]), pdf),
+    );
+    const m = await ipp(
+      p,
+      message(p, Op.getJobAttributes, [attr.integer("job-id", id)]),
+    );
+    assert.equal(
+      str(findIn(m, Group.job, "job-name")),
+      `bellname${"é".repeat(123)}`,
+    );
+  } finally {
+    await p.close();
+  }
+});
+
 function get(
   url: string,
 ): Promise<{ status: number; type: string; body: Buffer }> {

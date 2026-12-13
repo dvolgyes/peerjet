@@ -11,6 +11,7 @@ import { Group, Status } from "./ipp/constants.js";
 import { type Body, type Context, handle } from "./ipp/operations.js";
 import { attr } from "./ipp/attrs.js";
 import { icons, type Media, mediaList } from "./ipp/printer.js";
+import { conform } from "./ipp/strings.js";
 import { iconPng } from "./icon.js";
 import { type Completed, Jobs } from "./jobs.js";
 import type { Log } from "./log.js";
@@ -119,7 +120,7 @@ function badRequest(
 }
 
 function send(res: ServerResponse, msg: Message): void {
-  const out = encode(msg);
+  const out = encode(conform(msg));
   res.writeHead(200, {
     "Content-Type": "application/ipp",
     "Content-Length": out.length,
