@@ -319,3 +319,19 @@ await test("print-scaling is advertised with all PWG 5100.16 values and applied"
   assert.equal(bad.settings.scaling, "auto");
   assert.equal(bad.unsupported.length, 1);
 });
+
+await test("orientation-requested portrait, landscape and none are recorded; absent means automatic", () => {
+  assert.deepEqual(
+    find(attrs, "orientation-requested-supported")?.values.map((v) => v.data),
+    [3, 4, 7],
+  );
+  assert.equal(check().settings.orientation, undefined);
+  for (const o of [3, 4, 7]) {
+    const r = check(attr.enum("orientation-requested", o));
+    assert.equal(r.settings.orientation, o);
+    assert.equal(r.unsupported.length, 0);
+  }
+  const bad = check(attr.enum("orientation-requested", 5));
+  assert.equal(bad.settings.orientation, undefined);
+  assert.equal(bad.unsupported.length, 1);
+});

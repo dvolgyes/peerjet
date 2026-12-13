@@ -6,6 +6,7 @@ import {
   maxCopies,
   type Media,
   mediaList,
+  orientations,
   resolutionDpi,
   scalings,
   sidesList,
@@ -29,6 +30,8 @@ type Sides = (typeof sidesList)[number];
 
 type Scaling = (typeof scalings)[number];
 
+type Orientation = (typeof orientations)[number];
+
 /** Job template values that apply to some pages of some documents. */
 interface Override {
   pages: Range[];
@@ -40,7 +43,8 @@ interface Override {
 /** Job settings that the converters use. */
 export interface JobSettings {
   media: Media;
-  landscape: boolean;
+  /** The requested orientation-requested enum: 3 portrait, 4 landscape, 7 none; absent means automatic. */
+  orientation?: Orientation;
   copies: number;
   /** Largest edge margin in hundredths of millimetres. */
   margin: number;
@@ -70,7 +74,7 @@ const isOverride: Check = (v) =>
 export function isSettings(v: unknown): v is JobSettings {
   return shaped(v, {
     media: (m) => shaped(m, { key: isStr, x: isNum, y: isNum }),
-    landscape: isBool,
+    orientation: optional(oneOf(orientations)),
     copies: isNum,
     margin: isNum,
     pages: optional(listOf(isRange)),
@@ -86,7 +90,6 @@ export function isSettings(v: unknown): v is JobSettings {
 export const defaults = {
   copies: 1,
   margin: 0,
-  landscape: false,
   color: "color",
   collate: true,
   sides: "one-sided",
@@ -332,10 +335,13 @@ function apply(
         ok = m !== undefined;
         break;
       }
-      case "orientation-requested":
-        ok = single && v.tag === Tag.enum && (v.data === 3 || v.data === 4);
-        settings.landscape = ok && v?.data === 4;
+      case "orientation-requested": {
+        const o = single && v.tag === Tag.enum ? v.data : undefined;
+        const m = orientations.find((x) => x === o);
+        if (m) settings.orientation = m;
+        ok = m !== undefined;
         break;
+      }
       case "print-scaling": {
         const k = single && v.tag === Tag.keyword ? v.data : undefined;
         const m = scalings.find((x) => x === k);

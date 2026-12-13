@@ -164,11 +164,15 @@ async function placement(path: string): Promise<number[]> {
 }
 
 void test("a JPEG fits inside the job margins and repeats per copy", async () => {
-  const borderless = await run(convertJpeg, jpeg, { scaling: "fit" });
+  const borderless = await run(convertJpeg, jpeg, {
+    scaling: "fit",
+    orientation: 3,
+  });
   const [w0] = await placement(borderless.output);
   assert.ok(Math.abs(w0! - pt(mediaList[0]!.x)) < 0.01);
   const bordered = await run(convertJpeg, jpeg, {
     copies: 2,
+    orientation: 3,
     margin: 423,
     scaling: "fit",
   });
@@ -478,9 +482,9 @@ async function matrix(path: string): Promise<number[]> {
   return m.slice(1).map(Number);
 }
 
-/** Convert a JPEG and return the placement matrix of its first page. */
+/** Convert a JPEG on a portrait page and return the placement matrix of its first page. */
 async function placed(input: Buffer): Promise<number[]> {
-  const r = await run(convertJpeg, input, { scaling: "fit" });
+  const r = await run(convertJpeg, input, { scaling: "fit", orientation: 3 });
   assert.equal(r.result.kind, "ok");
   return matrix(r.output);
 }
@@ -576,8 +580,12 @@ void test(
     const views = await Promise.all(
       turns.map(async (turn) =>
         render(
-          (await run(convertJpeg, exif(marked, turn), { scaling: "fit" }))
-            .output,
+          (
+            await run(convertJpeg, exif(marked, turn), {
+              scaling: "fit",
+              orientation: 3,
+            })
+          ).output,
         ),
       ),
     );
@@ -658,9 +666,9 @@ function exifDpi(image: Buffer, dpi: number, unit = 2): Buffer {
   return Buffer.concat([image.subarray(0, 2), head, body, image.subarray(2)]);
 }
 
-/** Convert a JPEG with `opts` and return the placement matrix of its first page. */
+/** Convert a JPEG with `opts` on a portrait page and return the placement matrix of its first page. */
 async function scaled(input: Buffer, opts: Partial<JobSettings>) {
-  const r = await run(convertJpeg, input, opts);
+  const r = await run(convertJpeg, input, { orientation: 3, ...opts });
   assert.equal(r.result.kind, "ok");
   return matrix(r.output);
 }
@@ -716,4 +724,33 @@ void test("print-scaling fit, fill, none, auto-fit and fidelity follow PWG 5100.
   ];
   const got = await Promise.all(cases.map(([input, o]) => scaled(input, o)));
   got.forEach((m, i) => near(m, cases[i]![2]));
+});
+
+async function pageSize(path: string): Promise<[number, number]> {
+  const doc = await PDFDocument.load(await readFile(path));
+  const { width, height } = doc.getPage(0).getSize();
+  return [Math.round(width), Math.round(height)];
+}
+
+void test("without orientation-requested a JPEG page turns to match the image shape", async () => {
+  const [w, h] = [Math.round(a4w), Math.round(a4h)];
+  const wide = sized(300, 150);
+  const tall = sized(150, 300);
+  const cases: [Buffer, Partial<JobSettings>, [number, number]][] = [
+    [wide, {}, [h, w]],
+    [tall, {}, [w, h]],
+    [exif(wide, 6), {}, [w, h]],
+    [exif(tall, 8), {}, [h, w]],
+    [wide, { orientation: 3 }, [w, h]],
+    [wide, { orientation: 7 }, [w, h]],
+    [tall, { orientation: 4 }, [h, w]],
+  ];
+  const got = await Promise.all(
+    cases.map(async ([input, o]) => {
+      const r = await run(convertJpeg, input, o);
+      assert.equal(r.result.kind, "ok");
+      return pageSize(r.output);
+    }),
+  );
+  got.forEach((s, i) => assert.deepEqual(s, cases[i]![2], `case ${i}`));
 });

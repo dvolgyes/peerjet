@@ -24,6 +24,9 @@ export const formatNames: Readonly<Record<string, string>> = {
 
 export const resolutionDpi = 300;
 
+/** The supported orientation-requested values: portrait, landscape and none (PWG 5100.13 section 7.3). */
+export const orientations = [3, 4, 7] as const;
+
 /** The print-scaling values of PWG 5100.16 section 6.2.2, all supported. */
 export const scalings = ["auto", "auto-fit", "fill", "fit", "none"] as const;
 
@@ -249,7 +252,7 @@ export function printerAttributes(
     attr.language("natural-language-configured", "en"),
     attr.enum("operations-supported", ...supportedOperations),
     attr.enum("orientation-requested-default", 3),
-    attr.enum("orientation-requested-supported", 3, 4),
+    attr.enum("orientation-requested-supported", ...orientations),
     attr.keyword("output-bin-default", "face-down"),
     attr.keyword("output-bin-supported", "face-down"),
     attr.keyword(

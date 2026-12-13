@@ -164,6 +164,8 @@ function templateAttributes(s: JobSettings): Attribute[] {
     attr.keyword("print-scaling", s.scaling),
     attr.keyword("sides", s.sides),
   ];
+  if (s.orientation)
+    out.push(attr.enum("orientation-requested", s.orientation));
   if (s.pages) out.push(attr.range("page-ranges", ...s.pages));
   if (s.overrides)
     out.push(

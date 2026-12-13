@@ -212,6 +212,7 @@ function pt(hmm: number): number {
  *
  * The image size comes from its JFIF or Exif resolution, 72 pixels per inch without one.
  * The page shows the image turned and mirrored as its Exif Orientation asks.
+ * Without `orientation-requested`, the page is landscape when the shown image is wider than it is tall.
  * A monochrome color JPEG keeps its data; a blend on the page removes the color.
  */
 export async function convertJpeg(t: Task): Promise<Converted> {
@@ -223,13 +224,15 @@ export async function convertJpeg(t: Task): Promise<Converted> {
   if (!chosen(t.settings, 1)) return noPages(1);
   const over = overLimit(t, 1);
   if (over) return over;
-  let [pw, ph] = [pt(t.settings.media.x), pt(t.settings.media.y)];
-  if (t.settings.landscape) [pw, ph] = [ph, pw];
-  const edge = pt(t.settings.margin);
-  const [aw, ah] = [pw - 2 * edge, ph - 2 * edge];
   const [xd, yd] = frame.dpi ?? [baseDpi, baseDpi];
   const [sw, sh] = [(frame.width * 72) / xd, (frame.height * 72) / yd];
   const [iw, ih] = frame.turn >= 5 ? [sh, sw] : [sw, sh];
+  const o = t.settings.orientation;
+  const wide = o === 4 || (o === undefined && iw > ih);
+  let [pw, ph] = [pt(t.settings.media.x), pt(t.settings.media.y)];
+  if (wide !== pw > ph) [pw, ph] = [ph, pw];
+  const edge = pt(t.settings.margin);
+  const [aw, ah] = [pw - 2 * edge, ph - 2 * edge];
   const k = scale(t.settings, [iw, ih], [pw, ph], [aw, ah]);
   const [w, h] = [iw * k, ih * k];
   t.signal.throwIfAborted();

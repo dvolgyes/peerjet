@@ -433,6 +433,49 @@ void test("job records written before copies support load with one copy", async 
   }
 });
 
+void test("a stored job from before orientation support keeps its page orientation", async () => {
+  const a = await start("legacy");
+  const print = async () =>
+    settle(a, jobId(await ipp(a, message(a, Op.printJob, [pdfFormat]), pdf)));
+  await print();
+  await print();
+  await a.close();
+  await Promise.all(
+    [true, false].map(async (landscape, i) => {
+      const path = join(dir, "legacy", ".work", `000${i + 1}.json`);
+      const rec: unknown = JSON.parse(await readFile(path, "utf8"));
+      assert.ok(
+        typeof rec === "object" &&
+          rec !== null &&
+          "settings" in rec &&
+          typeof rec.settings === "object" &&
+          rec.settings !== null,
+      );
+      Reflect.deleteProperty(rec.settings, "orientation");
+      Reflect.set(rec.settings, "landscape", landscape);
+      await writeFile(path, JSON.stringify(rec));
+    }),
+  );
+  const b = await start("legacy");
+  try {
+    const orientation = async (id: number) =>
+      num(
+        findIn(
+          await ipp(
+            b,
+            message(b, Op.getJobAttributes, [attr.integer("job-id", id)]),
+          ),
+          Group.job,
+          "orientation-requested",
+        ),
+      );
+    assert.equal(await orientation(1), 4);
+    assert.equal(await orientation(2), 3);
+  } finally {
+    await b.close();
+  }
+});
+
 void test("a corrupt job record is skipped and the other jobs load", async () => {
   const a = await start("corrupt");
   const print = async () =>

@@ -86,13 +86,22 @@ function parse(text: string): unknown {
   }
 }
 
-/** Give settings that records of older versions lack their default values. */
+/**
+ * Give settings that records of older versions lack their default values.
+ *
+ * A record from before automatic orientation stores `landscape`: true becomes orientation 4 and false 3,
+ * the page those versions printed.
+ */
 function upgrade(data: unknown): unknown {
   if (typeof data !== "object" || data === null) return data;
   const s: unknown = Reflect.get(data, "settings");
-  return typeof s === "object" && s !== null
-    ? { ...data, settings: { ...defaults, ...s } }
-    : data;
+  if (typeof s !== "object" || s === null) return data;
+  const old: unknown = Reflect.get(s, "landscape");
+  const turned =
+    typeof old === "boolean" && !("orientation" in s)
+      ? { orientation: old ? 4 : 3 }
+      : {};
+  return { ...data, settings: { ...defaults, ...s, ...turned } };
 }
 
 function stem(id: number): string {
