@@ -12,6 +12,7 @@ import {
   selectAttributes,
   supportedOperations,
 } from "./printer.js";
+import { safe } from "./strings.js";
 import { checkTemplate, type JobSettings } from "./template.js";
 
 /** Shared state that every operation handler reads. */
@@ -54,6 +55,11 @@ const operationAttributes = new Set([
   "requesting-user-name",
   "which-jobs",
 ]);
+
+/** Return the requesting user of an operation group, filtered as a name value. */
+function requester(op: readonly Attribute[]): string {
+  return safe(str(find(op, "requesting-user-name")) ?? "anonymous", "name");
+}
 
 function reply(
   req: Message,
@@ -324,9 +330,11 @@ function checkCreation(ctx: Context, req: Message): Creation {
     settings,
     unsupported,
     format: str(find(op, "document-format")) ?? "application/octet-stream",
-    name:
+    name: safe(
       str(find(op, "job-name")) ?? str(find(op, "document-name")) ?? "Untitled",
-    user: str(find(op, "requesting-user-name")) ?? "anonymous",
+      "name",
+    ),
+    user: requester(op),
   };
 }
 
@@ -517,9 +525,7 @@ async function cancelJob(ctx: Context, req: Message): Promise<Message> {
 }
 
 async function cancelMyJobs(ctx: Context, req: Message): Promise<Message> {
-  const user =
-    str(find(groupAttrs(req, Group.operation), "requesting-user-name")) ??
-    "anonymous";
+  const user = requester(groupAttrs(req, Group.operation));
   await Promise.all(
     ctx.jobs
       .list()
@@ -554,9 +560,7 @@ function getJobs(ctx: Context, req: Message): Message {
     );
   }
   const limit = num(find(op, "limit")) ?? Number.MAX_SAFE_INTEGER;
-  const user = bool(find(op, "my-jobs"))
-    ? (str(find(op, "requesting-user-name")) ?? "anonymous")
-    : undefined;
+  const user = bool(find(op, "my-jobs")) ? requester(op) : undefined;
   const requested = strs(find(op, "requested-attributes"));
   const jobs = ctx.jobs
     .list()

@@ -477,6 +477,52 @@ void test("a job-name with controls is filtered and truncated at a character bou
   }
 });
 
+void test("names are cleaned when a job is created, and my-jobs still finds the job", async () => {
+  const p = await start("intake");
+  const user = "eve\u001b[1m";
+  const as = (code: number, op: Attribute[]) =>
+    encode({
+      major: 2,
+      minor: 0,
+      code,
+      id: nextId++,
+      groups: [
+        {
+          tag: Group.operation,
+          attrs: [
+            attr.charset("attributes-charset", "utf-8"),
+            attr.language("attributes-natural-language", "en"),
+            attr.uri("printer-uri", p.uri),
+            attr.name("requesting-user-name", user),
+            ...op,
+          ],
+        },
+      ],
+    });
+  try {
+    const name = attr.name("job-name", "a\u0000b\nc");
+    const id = jobId(await ipp(p, as(Op.printJob, [pdfFormat, name]), pdf));
+    const rec = await settle(p, id);
+    assert.equal(rec.name, "abc");
+    assert.equal(rec.user, "eve[1m");
+    const m = await ipp(
+      p,
+      as(Op.getJobs, [
+        attr.keyword("which-jobs", "all"),
+        attr.boolean("my-jobs", true),
+      ]),
+    );
+    assert.deepEqual(
+      m.groups
+        .filter((g) => g.tag === Group.job)
+        .map((g) => num(find(g.attrs, "job-id"))),
+      [id],
+    );
+  } finally {
+    await p.close();
+  }
+});
+
 function get(
   url: string,
 ): Promise<{ status: number; type: string; body: Buffer }> {
