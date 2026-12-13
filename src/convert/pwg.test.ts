@@ -43,9 +43,9 @@ async function run(name: string, raster: Buffer) {
   const result = await convertPwg({
     input,
     output,
-    settings: { media: mediaList[0]!, landscape: false },
+    settings: { media: mediaList[0]!, landscape: false, copies: 1, margin: 0 },
     signal: new AbortController().signal,
-    limits: { maxPages: 10, maxPageBytes: 1 << 20 },
+    limits: { maxPages: 10, maxPageBytes: 1 << 20, maxOutputPages: 20 },
   });
   return { result, output };
 }

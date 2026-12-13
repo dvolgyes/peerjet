@@ -266,7 +266,7 @@ export class Jobs extends EventEmitter<{ "job:completed": [Completed] }> {
         done = {
           state: JobState.completed,
           reason: "job-completed-successfully",
-          message: "Completed.",
+          message: out.note ? `Completed. ${out.note}` : "Completed.",
         };
         event = {
           jobId: rec.id,

@@ -24,6 +24,11 @@ export const formatNames: Readonly<Record<string, string>> = {
 
 export const resolutionDpi = 300;
 
+/** Standard print margin in hundredths of millimetres; 0 means borderless. */
+export const margin = 423;
+
+export const maxCopies = 999;
+
 /** Static printer configuration chosen at startup. */
 export interface PrinterConfig {
   name: string;
@@ -48,8 +53,8 @@ export function printerUuid(cfg: PrinterConfig): string {
   return `urn:uuid:${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
-/** Return the member attributes of a media-col value for `m`; `full` adds source and type. */
-export function mediaCol(m: Media, full: boolean): Attribute[] {
+/** Return the member attributes of a media-col value for `m` with `edge` margins; `full` adds source and type. */
+export function mediaCol(m: Media, edge: number, full: boolean): Attribute[] {
   const members = [
     attr.keyword("media-key", m.key),
     attr.collection("media-size", [
@@ -57,10 +62,10 @@ export function mediaCol(m: Media, full: boolean): Attribute[] {
       attr.integer("y-dimension", m.y),
     ]),
     attr.keyword("media-size-name", m.key),
-    attr.integer("media-bottom-margin", 0),
-    attr.integer("media-left-margin", 0),
-    attr.integer("media-right-margin", 0),
-    attr.integer("media-top-margin", 0),
+    attr.integer("media-bottom-margin", edge),
+    attr.integer("media-left-margin", edge),
+    attr.integer("media-right-margin", edge),
+    attr.integer("media-top-margin", edge),
   ];
   if (full)
     members.push(
@@ -121,7 +126,7 @@ export function printerAttributes(
   now: Date,
 ): Attribute[] {
   const res = { x: resolutionDpi, y: resolutionDpi, units: 3 };
-  const zero = (name: string) => attr.integer(name, 0);
+  const margins = (name: string) => attr.integer(name, 0, margin);
   const base = new URL(cfg.uri);
   const more = `http://${base.host}/`;
   const upSeconds = (d: Date) =>
@@ -135,7 +140,7 @@ export function printerAttributes(
     attr.boolean("color-supported", true),
     attr.keyword("compression-supported", "none"),
     attr.integer("copies-default", 1),
-    attr.range("copies-supported", { lower: 1, upper: 1 }),
+    attr.range("copies-supported", { lower: 1, upper: maxCopies }),
     attr.mime("document-format-default", "application/octet-stream"),
     attr.mime(
       "document-format-supported",
@@ -152,15 +157,21 @@ export function printerAttributes(
     attr.keyword("job-creation-attributes-supported", ...jobCreationAttributes),
     attr.boolean("job-ids-supported", true),
     attr.range("job-k-octets-supported", { lower: 0, upper: 100 * 1024 }),
-    zero("media-bottom-margin-supported"),
+    margins("media-bottom-margin-supported"),
     attr.collection(
       "media-col-database",
-      ...mediaList.map((m) => mediaCol(m, false)),
+      ...mediaList.flatMap((m) => [
+        mediaCol(m, margin, false),
+        mediaCol(m, 0, false),
+      ]),
     ),
-    attr.collection("media-col-default", mediaCol(cfg.defaultMedia, true)),
+    attr.collection(
+      "media-col-default",
+      mediaCol(cfg.defaultMedia, margin, true),
+    ),
     attr.collection(
       "media-col-ready",
-      ...mediaList.map((m) => mediaCol(m, true)),
+      ...mediaList.map((m) => mediaCol(m, margin, true)),
     ),
     attr.keyword(
       "media-col-supported",
@@ -175,9 +186,9 @@ export function printerAttributes(
       "media-type",
     ),
     attr.keyword("media-default", cfg.defaultMedia.key),
-    zero("media-left-margin-supported"),
+    margins("media-left-margin-supported"),
     attr.keyword("media-ready", ...mediaList.map((m) => m.key)),
-    zero("media-right-margin-supported"),
+    margins("media-right-margin-supported"),
     attr.collection(
       "media-size-supported",
       ...mediaList.map((m) => [
@@ -188,7 +199,7 @@ export function printerAttributes(
     attr.keyword("media-key-supported", ...mediaList.map((m) => m.key)),
     attr.keyword("media-source-supported", "main"),
     attr.keyword("media-supported", ...mediaList.map((m) => m.key)),
-    zero("media-top-margin-supported"),
+    margins("media-top-margin-supported"),
     attr.keyword("media-type-supported", "stationery"),
     attr.boolean("multiple-document-jobs-supported", false),
     attr.integer("multiple-operation-time-out", 60),
@@ -197,13 +208,13 @@ export function printerAttributes(
     attr.enum("operations-supported", ...supportedOperations),
     attr.enum("orientation-requested-default", 3),
     attr.enum("orientation-requested-supported", 3, 4),
-    attr.keyword("output-bin-default", "face-up"),
-    attr.keyword("output-bin-supported", "face-up"),
+    attr.keyword("output-bin-default", "face-down"),
+    attr.keyword("output-bin-supported", "face-down"),
     attr.boolean("page-ranges-supported", false),
     attr.integer("pages-per-minute", 60),
     attr.integer("pages-per-minute-color", 60),
     attr.keyword("pdl-override-supported", "not-attempted"),
-    attr.keyword("print-color-mode-default", "auto"),
+    attr.keyword("print-color-mode-default", "color"),
     attr.keyword("print-color-mode-supported", "auto", "color", "monochrome"),
     attr.keyword("print-content-optimize-default", "auto"),
     attr.keyword("print-content-optimize-supported", "auto"),

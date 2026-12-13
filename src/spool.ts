@@ -175,7 +175,14 @@ export class Spool {
         "id" in data &&
         typeof data.id === "number"
       ) {
-        out.push(data as JobRecord);
+        const rec = data as Omit<JobRecord, "settings"> & {
+          settings: Partial<JobSettings> & Pick<JobSettings, "media">;
+        };
+        const { copies = 1, margin = 0, landscape = false } = rec.settings;
+        out.push({
+          ...rec,
+          settings: { ...rec.settings, copies, margin, landscape },
+        });
       } else {
         skip(n);
       }

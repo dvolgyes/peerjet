@@ -252,7 +252,7 @@ test("request errors map to IPP status codes", async () => {
         p,
         Op.validateJob,
         [attr.boolean("ipp-attribute-fidelity", true)],
-        [attr.integer("copies", 2)],
+        [attr.integer("copies", 1000)],
       ),
     );
     assert.equal(copies.code, Status.attributesOrValuesNotSupported);
@@ -356,7 +356,12 @@ test("concurrent reservations from two spool handles get distinct numbers", asyn
     message: "",
     created: new Date().toISOString(),
     size: 0,
-    settings: { media: { key: "k", x: 1, y: 1 }, landscape: false },
+    settings: {
+      media: { key: "k", x: 1, y: 1 },
+      landscape: false,
+      copies: 1,
+      margin: 0,
+    },
     received: false,
   });
   const recs = await Promise.all(
@@ -367,4 +372,30 @@ test("concurrent reservations from two spool handles get distinct numbers", asyn
     ids,
     Array.from({ length: 20 }, (_, i) => i + 1),
   );
+});
+
+test("Print-Job with copies writes collated copies and reports them", async () => {
+  const p = await start("copies");
+  try {
+    const m = await ipp(
+      p,
+      message(p, Op.printJob, [pdfFormat], [attr.integer("copies", 2)]),
+      pdf,
+    );
+    assert.equal(m.code, Status.ok);
+    const rec = await settle(p, jobId(m));
+    assert.equal(rec.state, JobState.completed);
+    const out = await PDFDocument.load(
+      await readFile(join(p.spool.dir, "0001.pdf")),
+    );
+    assert.equal(out.getPageCount(), 4);
+    const attrs = await ipp(
+      p,
+      message(p, Op.getJobAttributes, [attr.integer("job-id", 1)]),
+    );
+    assert.equal(num(findIn(attrs, Group.job, "copies")), 2);
+    assert.equal(num(findIn(attrs, Group.job, "job-impressions-completed")), 4);
+  } finally {
+    await p.close();
+  }
 });

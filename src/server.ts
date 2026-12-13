@@ -241,7 +241,11 @@ export async function startPrinter(o: ServerOptions): Promise<Printer> {
       workers: 2,
       deadlineMs: o.deadlineMs ?? 120_000,
       openTimeoutMs: 60_000,
-      limits: { maxPages: 500, maxPageBytes: 256 * 1024 * 1024 },
+      limits: {
+        maxPages: 500,
+        maxPageBytes: 256 * 1024 * 1024,
+        maxOutputPages: 10_000,
+      },
       history: 100,
     },
     o.log,

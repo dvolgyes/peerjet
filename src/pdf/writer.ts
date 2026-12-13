@@ -21,11 +21,13 @@ function n(v: number): string {
 /**
  * Minimal PDF writer that streams image pages to a file.
  *
- * Memory holds one page at a time; the page tree, catalog and cross-reference table come last.
+ * Memory holds one page at a time; the page objects, page tree, catalog and cross-reference table come last,
+ * so copies share the image and content streams of their source page.
  */
 export class PdfWriter {
   private readonly offsets: number[] = [0, 0, 0];
-  private readonly pages: number[] = [];
+  private readonly sheets: { image: number; content: number; box: string }[] =
+    [];
   private pos = 0;
 
   private readonly fh: FileHandle;
@@ -41,8 +43,9 @@ export class PdfWriter {
     return w;
   }
 
+  /** Number of distinct pages added so far. */
   get pageCount(): number {
-    return this.pages.length;
+    return this.sheets.length;
   }
 
   private async write(buf: Buffer): Promise<void> {
@@ -86,7 +89,6 @@ export class PdfWriter {
   async addPage(p: ImagePage): Promise<void> {
     const image = this.alloc();
     const content = this.alloc();
-    const page = this.alloc();
     const decode = p.decode ? ` /Decode [${p.decode.join(" ")}]` : "";
     await this.object(
       image,
@@ -99,20 +101,35 @@ export class PdfWriter {
       "latin1",
     );
     await this.object(content, `<< /Length ${ops.length} >>`, ops);
-    await this.object(
-      page,
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${n(p.pageWidth)} ${n(p.pageHeight)}]` +
-        ` /Resources << /XObject << /Im0 ${image} 0 R >> >> /Contents ${content} 0 R >>`,
-    );
-    this.pages.push(page);
+    this.sheets.push({
+      image,
+      content,
+      box: `[0 0 ${n(p.pageWidth)} ${n(p.pageHeight)}]`,
+    });
   }
 
-  /** Write the trailer, flush the file to disk and close it. */
-  async finish(): Promise<void> {
-    const kids = this.pages.map((p) => `${p} 0 R`).join(" ");
+  /**
+   * Write `copies` collated copies of the pages and the trailer, flush the file to disk and close it.
+   *
+   * Returns the number of pages in the file.
+   */
+  async finish(copies = 1): Promise<number> {
+    const pages: number[] = [];
+    for (let c = 0; c < copies; c++) {
+      for (const s of this.sheets) {
+        const page = this.alloc();
+        await this.object(
+          page,
+          `<< /Type /Page /Parent 2 0 R /MediaBox ${s.box}` +
+            ` /Resources << /XObject << /Im0 ${s.image} 0 R >> >> /Contents ${s.content} 0 R >>`,
+        );
+        pages.push(page);
+      }
+    }
+    const kids = pages.map((p) => `${p} 0 R`).join(" ");
     await this.object(
       2,
-      `<< /Type /Pages /Kids [${kids}] /Count ${this.pages.length} >>`,
+      `<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`,
     );
     await this.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
     const start = this.pos;
@@ -129,6 +146,7 @@ export class PdfWriter {
     );
     await this.fh.sync();
     await this.fh.close();
+    return pages.length;
   }
 
   /** Close the file without completing it. */

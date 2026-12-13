@@ -3,7 +3,7 @@ import { promisify } from "node:util";
 import { deflate } from "node:zlib";
 
 import { type ImagePage, PdfWriter } from "../pdf/writer.js";
-import { type Converted, formatError, type Task } from "./types.js";
+import { type Converted, formatError, overLimit, type Task } from "./types.js";
 
 const deflateAsync = promisify(deflate);
 
@@ -219,10 +219,9 @@ export async function convertPwg(t: Task): Promise<Converted> {
     if (sync?.toString("latin1") !== "RaS2")
       return formatError("missing PWG raster sync word");
     pdf = await PdfWriter.create(t.output);
-    const failed = await writePages(r, t, pdf);
+    const failed = (await writePages(r, t, pdf)) ?? overLimit(t, pdf.pageCount);
     if (failed) return failed;
-    await pdf.finish();
-    const pages = pdf.pageCount;
+    const pages = await pdf.finish(t.settings.copies);
     pdf = undefined;
     return { kind: "ok", pages, format: "image/pwg-raster" };
   } catch (error) {

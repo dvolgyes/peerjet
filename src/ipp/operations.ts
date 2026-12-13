@@ -137,6 +137,7 @@ function jobAttributes(ctx: Context, rec: JobRecord): Attribute[] {
     attr.integer("job-k-octets", Math.ceil(rec.size / 1024)),
     attr.mime("document-format", rec.format),
     attr.integer("number-of-documents", rec.received ? 1 : 0),
+    attr.integer("copies", rec.settings.copies),
     attr.integer("job-impressions-completed", rec.pages ?? 0),
     attr.integer("job-media-sheets-completed", rec.pages ?? 0),
   ];

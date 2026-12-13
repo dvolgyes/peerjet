@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 
 import { PdfWriter } from "../pdf/writer.js";
-import { type Converted, formatError, type Task } from "./types.js";
+import { type Converted, formatError, overLimit, type Task } from "./types.js";
 
 interface Frame {
   width: number;
@@ -57,17 +57,21 @@ export function jpegFrame(b: Buffer): Frame | string {
   return "truncated JPEG";
 }
 
-/** Embed a JPEG unchanged on one page of the job media, fitted with its aspect ratio kept. */
+/** Embed a JPEG unchanged on one page of the job media per copy, fitted inside the margins with its aspect ratio kept. */
 export async function convertJpeg(t: Task): Promise<Converted> {
   const data = await readFile(t.input);
   const frame = jpegFrame(data);
   if (typeof frame === "string") return formatError(frame);
   if (frame.width * frame.height * frame.components > t.limits.maxPageBytes)
     return formatError("JPEG is too large");
+  const over = overLimit(t, 1);
+  if (over) return over;
   const pt = (hmm: number) => (hmm / 2540) * 72;
   let [pw, ph] = [pt(t.settings.media.x), pt(t.settings.media.y)];
   if (t.settings.landscape) [pw, ph] = [ph, pw];
-  const scale = Math.min(pw / frame.width, ph / frame.height);
+  const edge = pt(t.settings.margin);
+  const [aw, ah] = [pw - 2 * edge, ph - 2 * edge];
+  const scale = Math.min(aw / frame.width, ah / frame.height);
   const [w, h] = [frame.width * scale, frame.height * scale];
   t.signal.throwIfAborted();
   const pdf = await PdfWriter.create(t.output);
@@ -83,10 +87,10 @@ export async function convertJpeg(t: Task): Promise<Converted> {
       pageHeight: ph,
       box: { x: (pw - w) / 2, y: (ph - h) / 2, w, h },
     });
-    await pdf.finish();
+    const pages = await pdf.finish(t.settings.copies);
+    return { kind: "ok", pages, format: "image/jpeg" };
   } catch (error) {
     await pdf.close();
     throw error;
   }
-  return { kind: "ok", pages: 1, format: "image/jpeg" };
 }
