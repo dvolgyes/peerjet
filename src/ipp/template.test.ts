@@ -82,6 +82,13 @@ await test("the output bin is face-down so clients keep the page order", () => {
   );
 });
 
+await test("the printer reports IPP Everywhere as a logical device (PWG 5100.14 section 7.1)", () => {
+  assert.deepEqual(strs(printer("ipp-features-supported")), [
+    "ipp-everywhere",
+    "ipp-everywhere-server",
+  ]);
+});
+
 await test("the default color mode is color", () => {
   assert.equal(str(printer("print-color-mode-default")), "color");
 });

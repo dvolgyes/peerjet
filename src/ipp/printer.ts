@@ -177,7 +177,11 @@ export function printerAttributes(
     attr.language("generated-natural-language-supported", "en"),
     attr.keyword("identify-actions-default", "display"),
     attr.keyword("identify-actions-supported", "display"),
-    attr.keyword("ipp-features-supported", "none"),
+    attr.keyword(
+      "ipp-features-supported",
+      "ipp-everywhere",
+      "ipp-everywhere-server",
+    ),
     attr.keyword("ipp-versions-supported", "1.1", "2.0"),
     attr.keyword("job-creation-attributes-supported", ...jobCreationAttributes),
     attr.boolean("job-ids-supported", true),
