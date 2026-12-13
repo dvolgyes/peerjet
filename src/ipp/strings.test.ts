@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { attr, find } from "./attrs.js";
 import type { Message } from "./codec.js";
 import { Group, Status, Tag } from "./constants.js";
-import { conform, safe } from "./strings.js";
+import { conform, mime, safe, uri } from "./strings.js";
 
 const octets = (s: string) => Buffer.byteLength(s, "utf8");
 
@@ -82,4 +82,49 @@ await test("conform filters name and text values in every group and collection",
     find(msg.groups[1]!.attrs, "job-name")!.values[0]!.data,
     "x".repeat(300),
   );
+});
+
+await test("long URIs lose their query, then path components (PWG 5100.14 section 13.2)", () => {
+  const base = "ipp://printer.example.com/ipp";
+  assert.equal(uri(`${base}/really-long-name`, 32), base);
+  assert.equal(uri(`${base}?query-string`, 32), base);
+  assert.equal(uri(`${base}/a/b?q=1#frag`, 32), `${base}/a`);
+  assert.equal(uri(`${base}/x`, 32), `${base}/x`);
+  assert.equal(uri(`ipp://${"h".repeat(40)}/ipp`, 32), undefined);
+});
+
+await test("long MIME types lose their parameters or are discarded (PWG 5100.14 section 13.3)", () => {
+  assert.equal(mime("text/plain;charset=utf-8", 16), "text/plain");
+  assert.equal(
+    mime("text/plain;charset=utf-8", 24),
+    "text/plain;charset=utf-8",
+  );
+  assert.equal(mime(`text/${"x".repeat(20)};a=b`, 16), undefined);
+});
+
+await test("conform shortens URI and MIME values and drops discarded ones", () => {
+  const long = `ipp://h/${"p".repeat(1100)}/x`;
+  const msg: Message = {
+    major: 2,
+    minor: 0,
+    code: Status.okIgnoredOrSubstituted,
+    id: 1,
+    groups: [
+      {
+        tag: Group.unsupported,
+        attrs: [
+          attr.uri("job-more-info", long, "ipp://h/ok"),
+          attr.mime("document-format", `a/b;${"c".repeat(300)}`),
+          attr.mime("x-format", `a/${"b".repeat(300)}`),
+        ],
+      },
+    ],
+  };
+  const g = conform(msg).groups[0]!.attrs;
+  assert.deepEqual(
+    find(g, "job-more-info")?.values.map((v) => v.data),
+    ["ipp://h", "ipp://h/ok"],
+  );
+  assert.equal(find(g, "document-format")?.values[0]?.data, "a/b");
+  assert.equal(find(g, "x-format"), undefined);
 });
