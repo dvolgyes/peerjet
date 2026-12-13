@@ -29,6 +29,12 @@ export const margin = 423;
 
 export const maxCopies = 999;
 
+export const sidesList = [
+  "one-sided",
+  "two-sided-long-edge",
+  "two-sided-short-edge",
+] as const;
+
 /** Static printer configuration chosen at startup. */
 export interface PrinterConfig {
   name: string;
@@ -43,6 +49,8 @@ export interface PrinterStatus {
   processing: boolean;
   queued: number;
   started: Date;
+  /** Free space of the spool file system in percent, or -2 when it is unknown (PWG 5100.13). */
+  free: number;
 }
 
 /** Return a stable UUID URN derived from the printer name and URI. */
@@ -96,8 +104,11 @@ export const jobCreationAttributes = [
   "job-name",
   "media",
   "media-col",
+  "multiple-document-handling",
   "orientation-requested",
   "output-bin",
+  "overrides",
+  "page-ranges",
   "print-color-mode",
   "print-content-optimize",
   "print-quality",
@@ -117,6 +128,20 @@ function deviceId(cfg: PrinterConfig): string {
     )
     .filter((x) => x !== undefined);
   return `MFG:PeerJet;MDL:Virtual PDF Printer;CMD:${cmd.join(",")};CLS:PRINTER;`;
+}
+
+/** Icon paths with their edge length in pixels, from small to large as printer-icons orders them. */
+export const icons = [
+  { path: "/icon-sm.png", size: 48 },
+  { path: "/icon.png", size: 128 },
+  { path: "/icon-lg.png", size: 512 },
+] as const;
+
+function supply(free: number): Buffer {
+  return Buffer.from(
+    `index=1;class=supplyThatIsConsumed;type=other;unit=percent;maxcapacity=100;level=${free};colorantname=unknown;`,
+    "latin1",
+  );
 }
 
 /** Return all printer description attributes, `media-col-database` included. */
@@ -201,6 +226,15 @@ export function printerAttributes(
     attr.keyword("media-supported", ...mediaList.map((m) => m.key)),
     margins("media-top-margin-supported"),
     attr.keyword("media-type-supported", "stationery"),
+    attr.keyword(
+      "multiple-document-handling-default",
+      "separate-documents-collated-copies",
+    ),
+    attr.keyword(
+      "multiple-document-handling-supported",
+      "separate-documents-uncollated-copies",
+      "separate-documents-collated-copies",
+    ),
     attr.boolean("multiple-document-jobs-supported", false),
     attr.integer("multiple-operation-time-out", 60),
     attr.keyword("multiple-operation-time-out-action", "abort-job"),
@@ -210,10 +244,17 @@ export function printerAttributes(
     attr.enum("orientation-requested-supported", 3, 4),
     attr.keyword("output-bin-default", "face-down"),
     attr.keyword("output-bin-supported", "face-down"),
-    attr.boolean("page-ranges-supported", false),
+    attr.keyword(
+      "overrides-supported",
+      "pages",
+      "document-numbers",
+      "print-color-mode",
+    ),
+    attr.boolean("page-ranges-supported", true),
     attr.integer("pages-per-minute", 60),
     attr.integer("pages-per-minute-color", 60),
     attr.keyword("pdl-override-supported", "not-attempted"),
+    attr.boolean("preferred-attributes-supported", false),
     attr.keyword("print-color-mode-default", "color"),
     attr.keyword("print-color-mode-supported", "auto", "color", "monochrome"),
     attr.keyword("print-content-optimize-default", "auto"),
@@ -227,6 +268,8 @@ export function printerAttributes(
     attr.date("printer-current-time", now),
     attr.text("printer-device-id", deviceId(cfg)),
     attr.outOfBand("printer-geo-location", Tag.unknown),
+    attr.keyword("printer-get-attributes-supported", "document-format"),
+    attr.uri("printer-icons", ...icons.map((i) => new URL(i.path, more).href)),
     attr.text("printer-info", cfg.name),
     attr.boolean("printer-is-accepting-jobs", status.accepting),
     attr.text("printer-location", ""),
@@ -248,6 +291,9 @@ export function printerAttributes(
       status.processing ? "Processing." : "Idle.",
     ),
     attr.keyword("printer-state-reasons", "none"),
+    attr.octets("printer-supply", supply(status.free)),
+    attr.text("printer-supply-description", "Spool disk space"),
+    attr.uri("printer-supply-info-uri", more),
     attr.integer("printer-up-time", upSeconds(now)),
     attr.uri("printer-uri-supported", cfg.uri),
     attr.uri("printer-uuid", printerUuid(cfg)),
@@ -256,7 +302,7 @@ export function printerAttributes(
     attr.keyword("pwg-raster-document-type-supported", "sgray_8", "srgb_8"),
     attr.integer("queued-job-count", status.queued),
     attr.keyword("sides-default", "one-sided"),
-    attr.keyword("sides-supported", "one-sided"),
+    attr.keyword("sides-supported", ...sidesList),
     attr.keyword("uri-authentication-supported", "none"),
     attr.keyword("uri-security-supported", "none"),
     attr.keyword("which-jobs-supported", "completed", "not-completed", "all"),
@@ -276,10 +322,14 @@ const jobTemplate = new Set([
   "media-supported",
   "media-source-supported",
   "media-type-supported",
+  "multiple-document-handling-default",
+  "multiple-document-handling-supported",
   "orientation-requested-default",
   "orientation-requested-supported",
   "output-bin-default",
   "output-bin-supported",
+  "overrides-supported",
+  "page-ranges-supported",
   "print-color-mode-default",
   "print-color-mode-supported",
   "print-content-optimize-default",

@@ -8,6 +8,7 @@ import {
   readFile,
   rename,
   rm,
+  statfs,
   unlink,
   writeFile,
 } from "node:fs/promises";
@@ -16,7 +17,7 @@ import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
 import type { JobStateValue } from "./ipp/constants.js";
-import type { JobSettings } from "./ipp/template.js";
+import { defaults, type JobSettings } from "./ipp/template.js";
 
 /** Durable job metadata, stored as `.work/NNNN.json`. */
 export interface JobRecord {
@@ -32,6 +33,7 @@ export interface JobRecord {
   completed?: string;
   size: number;
   pages?: number;
+  sheets?: number;
   pdf?: string;
   settings: JobSettings;
   received: boolean;
@@ -96,6 +98,12 @@ export class Spool {
     const s = new Spool(dir);
     await mkdir(s.work, { recursive: true, mode: 0o700 });
     return s;
+  }
+
+  /** Return the free space of the spool file system in whole percent. */
+  async free(): Promise<number> {
+    const st = await statfs(this.dir);
+    return st.blocks > 0 ? Math.floor((st.bavail / st.blocks) * 100) : -2;
   }
 
   pdfPath(id: number): string {
@@ -178,11 +186,7 @@ export class Spool {
         const rec = data as Omit<JobRecord, "settings"> & {
           settings: Partial<JobSettings> & Pick<JobSettings, "media">;
         };
-        const { copies = 1, margin = 0, landscape = false } = rec.settings;
-        out.push({
-          ...rec,
-          settings: { ...rec.settings, copies, margin, landscape },
-        });
+        out.push({ ...rec, settings: { ...defaults, ...rec.settings } });
       } else {
         skip(n);
       }

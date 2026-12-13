@@ -32,6 +32,7 @@ export const attr = {
   range: (name: string, ...v: Range[]) => make(name, Tag.rangeOfInteger, v),
   collection: (name: string, ...v: Attribute[][]) =>
     make(name, Tag.begCollection, v),
+  octets: (name: string, ...v: Buffer[]) => make(name, Tag.octetString, v),
   outOfBand: (name: string, tag: number) => make(name, tag, [null]),
 };
 

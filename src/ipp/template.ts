@@ -1,5 +1,5 @@
 import { find, num } from "./attrs.js";
-import type { Attribute, Value } from "./codec.js";
+import type { Attribute, Range, Value } from "./codec.js";
 import { Tag } from "./constants.js";
 import {
   margin,
@@ -7,7 +7,20 @@ import {
   type Media,
   mediaList,
   resolutionDpi,
+  sidesList,
 } from "./printer.js";
+
+type ColorMode = "color" | "monochrome";
+
+type Sides = (typeof sidesList)[number];
+
+/** Job template values that apply to some pages of some documents. */
+interface Override {
+  pages: Range[];
+  /** Documents the override applies to; absent means all. */
+  documents?: Range[];
+  color?: ColorMode;
+}
 
 /** Job settings that the converters use. */
 export interface JobSettings {
@@ -16,11 +29,121 @@ export interface JobSettings {
   copies: number;
   /** Largest edge margin in hundredths of millimetres. */
   margin: number;
+  /** Input pages to print; absent means all. */
+  pages?: Range[];
+  color: ColorMode;
+  collate: boolean;
+  sides: Sides;
+  overrides?: Override[];
 }
 
+/** Settings of a job created before a setting existed. */
+export const defaults = {
+  copies: 1,
+  margin: 0,
+  landscape: false,
+  color: "color",
+  collate: true,
+  sides: "one-sided",
+} satisfies Partial<JobSettings>;
+
+/**
+ * Outcome of the template check.
+ *
+ * `invalid` describes a request that the client must not send, such as overlapping page ranges.
+ */
 export interface TemplateResult {
   settings: JobSettings;
   unsupported: Attribute[];
+  invalid?: string;
+}
+
+const collation: Record<string, boolean> = {
+  "separate-documents-collated-copies": true,
+  "separate-documents-uncollated-copies": false,
+};
+
+class Invalid extends Error {}
+
+/** Return the values of `a` as page ranges, or `undefined` when one is not a range of positive numbers. */
+function ranges(a: Attribute): Range[] | undefined {
+  const out: Range[] = [];
+  for (const v of a.values) {
+    const d = v.data;
+    if (
+      v.tag !== Tag.rangeOfInteger ||
+      typeof d !== "object" ||
+      d === null ||
+      !("lower" in d) ||
+      d.lower < 1 ||
+      d.lower > d.upper
+    )
+      return undefined;
+    out.push({ lower: d.lower, upper: d.upper });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+/** Throw `Invalid` when `r` is not ascending and disjoint, which RFC 8011 5.2.7 requires. */
+function ascending(r: readonly Range[], name: string): void {
+  for (let i = 1; i < r.length; i++)
+    if (r[i]!.lower <= r[i - 1]!.upper)
+      throw new Invalid(`${name} must be ascending and must not overlap.`);
+}
+
+function colorMode(v: Value | undefined): ColorMode | undefined {
+  if (v?.tag !== Tag.keyword) return undefined;
+  if (v.data === "monochrome") return "monochrome";
+  return v.data === "color" || v.data === "auto" ? "color" : undefined;
+}
+
+/** Parse one `overrides` collection; PWG 5100.6 requires `pages` first. */
+function override(col: Attribute[]): Override | undefined {
+  const [first, ...rest] = col;
+  if (first?.name !== "pages")
+    throw new Invalid("Each overrides value must start with pages.");
+  const pages = ranges(first);
+  if (!pages) return undefined;
+  ascending(pages, "overrides pages");
+  const out: Override = { pages };
+  for (const m of rest) {
+    if (m.name === "document-numbers") {
+      const docs = ranges(m);
+      if (!docs) return undefined;
+      ascending(docs, "overrides document-numbers");
+      out.documents = docs;
+    } else if (m.name === "print-color-mode" && m.values.length === 1) {
+      const c = colorMode(m.values[0]);
+      if (!c) return undefined;
+      out.color = c;
+    } else {
+      return undefined;
+    }
+  }
+  return out;
+}
+
+function intersects(a: readonly Range[], b: readonly Range[]): boolean {
+  return a.some((x) => b.some((y) => x.lower <= y.upper && y.lower <= x.upper));
+}
+
+const everything: Range[] = [{ lower: 1, upper: 2 ** 31 - 1 }];
+
+/** Parse `overrides`; overrides for the same pages of the same documents are invalid. */
+function overrides(a: Attribute): Override[] | undefined {
+  const out: Override[] = [];
+  for (const v of a.values) {
+    const o = Array.isArray(v.data) ? override(v.data) : undefined;
+    if (!o) return undefined;
+    for (const p of out)
+      if (
+        intersects(p.pages, o.pages) &&
+        intersects(p.documents ?? everything, o.documents ?? everything)
+      )
+        throw new Invalid("overrides must not overlap.");
+    out.push(o);
+  }
+  return out;
 }
 
 const ignored = new Set(["job-name", "ipp-attribute-fidelity"]);
@@ -85,15 +208,27 @@ export function checkTemplate(
   job: readonly Attribute[],
   defaultMedia: Media,
 ): TemplateResult {
-  const settings: JobSettings = {
-    media: defaultMedia,
-    landscape: false,
-    copies: 1,
-    margin,
-  };
+  const settings: JobSettings = { ...defaults, media: defaultMedia, margin };
   const unsupported: Attribute[] = [];
-  for (const a of job) {
-    if (ignored.has(a.name)) continue;
+  try {
+    for (const a of job)
+      if (!apply(a, settings, defaultMedia)) unsupported.push(a);
+  } catch (error) {
+    if (error instanceof Invalid)
+      return { settings, unsupported, invalid: error.message };
+    throw error;
+  }
+  return { settings, unsupported };
+}
+
+/** Apply one job template attribute to `settings`; return false when it is not supported. */
+function apply(
+  a: Attribute,
+  settings: JobSettings,
+  defaultMedia: Media,
+): boolean {
+  {
+    if (ignored.has(a.name)) return true;
     const v = a.values[0];
     const single = a.values.length === 1 && v !== undefined;
     let ok = false;
@@ -104,9 +239,37 @@ export function checkTemplate(
         if (ok) settings.copies = Number(n);
         break;
       }
-      case "sides":
-        ok = single && isValue(v, Tag.keyword, "one-sided");
+      case "sides": {
+        const k = single && v.tag === Tag.keyword ? v.data : undefined;
+        const m = sidesList.find((x) => x === k);
+        if (m) settings.sides = m;
+        ok = m !== undefined;
         break;
+      }
+      case "multiple-document-handling": {
+        const c =
+          single && v.tag === Tag.keyword && typeof v.data === "string"
+            ? collation[v.data]
+            : undefined;
+        if (c !== undefined) settings.collate = c;
+        ok = c !== undefined;
+        break;
+      }
+      case "page-ranges": {
+        const r = ranges(a);
+        if (r) {
+          ascending(r, "page-ranges");
+          settings.pages = r;
+        }
+        ok = r !== undefined;
+        break;
+      }
+      case "overrides": {
+        const o = overrides(a);
+        if (o) settings.overrides = o;
+        ok = o !== undefined;
+        break;
+      }
       case "media": {
         const m = single ? mediaList.find((x) => x.key === v.data) : undefined;
         if (m) settings.media = m;
@@ -126,12 +289,12 @@ export function checkTemplate(
         ok = single && v.tag === Tag.enum && (v.data === 3 || v.data === 4);
         settings.landscape = ok && v?.data === 4;
         break;
-      case "print-color-mode":
-        ok =
-          single &&
-          v.tag === Tag.keyword &&
-          ["auto", "color", "monochrome"].includes(String(v.data));
+      case "print-color-mode": {
+        const c = single ? colorMode(v) : undefined;
+        if (c) settings.color = c;
+        ok = c !== undefined;
         break;
+      }
       case "print-quality":
         ok = single && isValue(v, Tag.enum, 4);
         break;
@@ -159,7 +322,6 @@ export function checkTemplate(
       default:
         ok = false;
     }
-    if (!ok) unsupported.push(a);
+    return ok;
   }
-  return { settings, unsupported };
 }

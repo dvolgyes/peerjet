@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { attr, find, num, str, strs } from "./attrs.js";
+import { attr, bool, find, num, str, strs } from "./attrs.js";
 import type { Attribute } from "./codec.js";
 import { mediaList, printerAttributes } from "./printer.js";
 import { checkTemplate } from "./template.js";
@@ -32,7 +32,13 @@ const attrs = printerAttributes(
     formats: ["application/pdf"],
     defaultMedia: a4,
   },
-  { accepting: true, processing: false, queued: 0, started: new Date(0) },
+  {
+    accepting: true,
+    processing: false,
+    queued: 0,
+    started: new Date(0),
+    free: 40,
+  },
   new Date(0),
 );
 
@@ -104,4 +110,178 @@ test("media-col margins select the printable area", () => {
   assert.deepEqual(borderless.unsupported, []);
   assert.equal(borderless.settings.margin, 0);
   assert.equal(check(sizeCol(500)).unsupported.length, 1);
+});
+
+test("page-ranges select ascending input pages; misordered ranges are a bad request", () => {
+  assert.equal(bool(printer("page-ranges-supported")), true);
+  const ok = check(
+    attr.range("page-ranges", { lower: 1, upper: 3 }, { lower: 5, upper: 5 }),
+  );
+  assert.deepEqual(ok.unsupported, []);
+  assert.deepEqual(ok.settings.pages, [
+    { lower: 1, upper: 3 },
+    { lower: 5, upper: 5 },
+  ]);
+  assert.equal(check().settings.pages, undefined);
+  for (const bad of [
+    [
+      { lower: 4, upper: 6 },
+      { lower: 1, upper: 2 },
+    ],
+    [
+      { lower: 1, upper: 3 },
+      { lower: 3, upper: 4 },
+    ],
+  ])
+    assert.match(
+      check(attr.range("page-ranges", ...bad)).invalid ?? "",
+      /page-ranges/,
+    );
+  for (const bad of [
+    { lower: 0, upper: 2 },
+    { lower: 3, upper: 2 },
+  ])
+    assert.equal(check(attr.range("page-ranges", bad)).unsupported.length, 1);
+  assert.equal(check(attr.integer("page-ranges", 1)).unsupported.length, 1);
+});
+
+test("print-color-mode monochrome is applied, auto prints in color", () => {
+  assert.equal(check().settings.color, "color");
+  assert.equal(
+    check(attr.keyword("print-color-mode", "auto")).settings.color,
+    "color",
+  );
+  const mono = check(attr.keyword("print-color-mode", "monochrome"));
+  assert.deepEqual(mono.unsupported, []);
+  assert.equal(mono.settings.color, "monochrome");
+  assert.equal(
+    check(attr.keyword("print-color-mode", "bi-level")).unsupported.length,
+    1,
+  );
+});
+
+test("multiple-document-handling selects collated or uncollated copies", () => {
+  assert.equal(
+    str(printer("multiple-document-handling-default")),
+    "separate-documents-collated-copies",
+  );
+  assert.deepEqual(strs(printer("multiple-document-handling-supported")), [
+    "separate-documents-uncollated-copies",
+    "separate-documents-collated-copies",
+  ]);
+  assert.equal(check().settings.collate, true);
+  const r = check(
+    attr.keyword(
+      "multiple-document-handling",
+      "separate-documents-uncollated-copies",
+    ),
+  );
+  assert.deepEqual(r.unsupported, []);
+  assert.equal(r.settings.collate, false);
+  assert.equal(
+    check(attr.keyword("multiple-document-handling", "single-document"))
+      .unsupported.length,
+    1,
+  );
+});
+
+test("two-sided printing is accepted and recorded", () => {
+  assert.deepEqual(strs(printer("sides-supported")), [
+    "one-sided",
+    "two-sided-long-edge",
+    "two-sided-short-edge",
+  ]);
+  assert.equal(check().settings.sides, "one-sided");
+  const r = check(attr.keyword("sides", "two-sided-short-edge"));
+  assert.deepEqual(r.unsupported, []);
+  assert.equal(r.settings.sides, "two-sided-short-edge");
+  assert.equal(check(attr.keyword("sides", "both")).unsupported.length, 1);
+});
+
+function override(...members: Attribute[]): Attribute[] {
+  return members;
+}
+
+function pages(lower: number, upper: number): Attribute {
+  return attr.range("pages", { lower, upper });
+}
+
+test("overrides change the color mode of selected pages", () => {
+  assert.deepEqual(strs(printer("overrides-supported")), [
+    "pages",
+    "document-numbers",
+    "print-color-mode",
+  ]);
+  const mono = attr.keyword("print-color-mode", "monochrome");
+  const r = check(
+    attr.collection(
+      "overrides",
+      override(pages(1, 1), mono),
+      override(
+        pages(3, 4),
+        attr.range("document-numbers", { lower: 1, upper: 1 }),
+        mono,
+      ),
+    ),
+  );
+  assert.deepEqual(r.unsupported, []);
+  assert.deepEqual(r.settings.overrides, [
+    { pages: [{ lower: 1, upper: 1 }], color: "monochrome" },
+    {
+      pages: [{ lower: 3, upper: 4 }],
+      documents: [{ lower: 1, upper: 1 }],
+      color: "monochrome",
+    },
+  ]);
+  const overlap = check(
+    attr.collection(
+      "overrides",
+      override(pages(1, 2), mono),
+      override(pages(2, 3), mono),
+    ),
+  );
+  assert.match(overlap.invalid ?? "", /overrides/);
+  assert.match(
+    check(attr.collection("overrides", override(mono))).invalid ?? "",
+    /pages/,
+  );
+  assert.equal(
+    check(
+      attr.collection(
+        "overrides",
+        override(pages(1, 1), attr.keyword("media", a4.key)),
+      ),
+    ).unsupported.length,
+    1,
+  );
+});
+
+test("printer information attributes describe icons, supplies and preferences", () => {
+  assert.deepEqual(strs(printer("printer-get-attributes-supported")), [
+    "document-format",
+  ]);
+  assert.equal(bool(printer("preferred-attributes-supported")), false);
+  assert.deepEqual(strs(printer("printer-icons")), [
+    "http://127.0.0.1:8631/icon-sm.png",
+    "http://127.0.0.1:8631/icon.png",
+    "http://127.0.0.1:8631/icon-lg.png",
+  ]);
+  const supply = printer("printer-supply").values.flatMap((v) =>
+    Buffer.isBuffer(v.data) ? [v.data.toString("latin1")] : [],
+  );
+  assert.deepEqual(supply, [
+    "index=1;class=supplyThatIsConsumed;type=other;unit=percent;maxcapacity=100;level=40;colorantname=unknown;",
+  ]);
+  assert.deepEqual(strs(printer("printer-supply-description")), [
+    "Spool disk space",
+  ]);
+  assert.equal(
+    str(printer("printer-supply-info-uri")),
+    "http://127.0.0.1:8631/",
+  );
+  for (const name of ["page-ranges", "multiple-document-handling", "overrides"])
+    assert.ok(
+      strs(printer("job-creation-attributes-supported")).includes(name),
+      name,
+    );
 });

@@ -3,6 +3,7 @@ import { promisify } from "node:util";
 import { deflate } from "node:zlib";
 
 import { type ImagePage, PdfWriter } from "../pdf/writer.js";
+import { chosen, gray, noPages, order, sheets } from "./pages.js";
 import { type Converted, formatError, overLimit, type Task } from "./types.js";
 
 const deflateAsync = promisify(deflate);
@@ -80,14 +81,14 @@ export function parseHeader(
 ): PageHeader | string {
   const u = (off: number) => h.readUInt32BE(off);
   const [xdpi, ydpi, width, height] = [u(276), u(280), u(372), u(376)];
-  const [bitsPerColor, bitsPerPixel, bytesPerLine, order, space] = [
+  const [bitsPerColor, bitsPerPixel, bytesPerLine, colorOrder, space] = [
     u(384),
     u(388),
     u(392),
     u(396),
     u(400),
   ];
-  if (order !== 0) return "only chunky color order is supported";
+  if (colorOrder !== 0) return "only chunky color order is supported";
   if (xdpi < 1 || ydpi < 1 || xdpi > 9600 || ydpi > 9600)
     return "resolution out of range";
   if (width < 1 || height < 1 || width > 1 << 16 || height > 1 << 16)
@@ -175,37 +176,66 @@ async function decodePage(
   return page;
 }
 
+/** Convert decoded RGB or CMYK pixels to 8-bit gray with the luminosity weights of PDF 32000 10.3. */
+function toGray(px: Buffer, p: PageHeader): Buffer {
+  const step = p.bitsPerColor / 8;
+  const colors = p.bitsPerPixel / p.bitsPerColor;
+  const out = Buffer.alloc(p.width * p.height);
+  for (let y = 0; y < p.height; y++) {
+    for (let x = 0; x < p.width; x++) {
+      const at = y * p.bytesPerLine + x * colors * step;
+      const c = (i: number) => px[at + i * step]!;
+      const lum = 0.3 * c(0) + 0.59 * c(1) + 0.11 * c(2);
+      out[y * p.width + x] = Math.round(
+        colors === 4 ? 255 - Math.min(255, lum + c(3)) : lum,
+      );
+    }
+  }
+  return out;
+}
+
+async function addPage(
+  pdf: PdfWriter,
+  p: PageHeader,
+  pixels: Buffer,
+  mono: boolean,
+): Promise<void> {
+  const convert = mono && p.colorSpace !== "DeviceGray";
+  const data = await deflateAsync(convert ? toGray(pixels, p) : pixels);
+  const [pw, ph] = [(p.width * 72) / p.xdpi, (p.height * 72) / p.ydpi];
+  await pdf.addPage({
+    width: p.width,
+    height: p.height,
+    colorSpace: convert ? "DeviceGray" : p.colorSpace,
+    bits: convert ? 8 : p.bitsPerColor,
+    filter: "FlateDecode",
+    data,
+    pageWidth: pw,
+    pageHeight: ph,
+    box: { x: 0, y: 0, w: pw, h: ph },
+    ...(p.decode && !convert ? { decode: p.decode } : {}),
+  });
+}
+
 async function writePages(
   r: Reader,
   t: Task,
   pdf: PdfWriter,
 ): Promise<Converted | undefined> {
-  for (;;) {
+  for (let n = 1; ; n++) {
     const head = await r.bytes(headerSize);
-    if (!head)
-      return pdf.pageCount > 0
-        ? undefined
-        : formatError("raster stream has no pages");
-    if (pdf.pageCount >= t.limits.maxPages)
+    if (!head) {
+      if (n === 1) return formatError("raster stream has no pages");
+      return pdf.pageCount > 0 ? undefined : noPages(n - 1);
+    }
+    if (n > t.limits.maxPages)
       return formatError(`raster has more than ${t.limits.maxPages} pages`);
     const p = parseHeader(head, t.limits.maxPageBytes);
     if (typeof p === "string") return formatError(p);
     const pixels = await decodePage(r, p, t.signal);
-    const data = await deflateAsync(pixels);
     t.signal.throwIfAborted();
-    const [pw, ph] = [(p.width * 72) / p.xdpi, (p.height * 72) / p.ydpi];
-    await pdf.addPage({
-      width: p.width,
-      height: p.height,
-      colorSpace: p.colorSpace,
-      bits: p.bitsPerColor,
-      filter: "FlateDecode",
-      data,
-      pageWidth: pw,
-      pageHeight: ph,
-      box: { x: 0, y: 0, w: pw, h: ph },
-      ...(p.decode ? { decode: p.decode } : {}),
-    });
+    if (chosen(t.settings, n))
+      await addPage(pdf, p, pixels, gray(t.settings, n));
   }
 }
 
@@ -221,9 +251,15 @@ export async function convertPwg(t: Task): Promise<Converted> {
     pdf = await PdfWriter.create(t.output);
     const failed = (await writePages(r, t, pdf)) ?? overLimit(t, pdf.pageCount);
     if (failed) return failed;
-    const pages = await pdf.finish(t.settings.copies);
+    const count = pdf.pageCount;
+    const pages = await pdf.finish(order(t.settings, count));
     pdf = undefined;
-    return { kind: "ok", pages, format: "image/pwg-raster" };
+    return {
+      kind: "ok",
+      pages,
+      sheets: sheets(t.settings, count),
+      format: "image/pwg-raster",
+    };
   } catch (error) {
     if (error instanceof Malformed) return formatError(error.message);
     throw error;

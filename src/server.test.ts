@@ -10,6 +10,7 @@ import { PDFDocument } from "pdf-lib";
 import { attr, find, findIn, num, str, strs } from "./ipp/attrs.js";
 import { type Attribute, decode, encode, type Message } from "./ipp/codec.js";
 import { Group, JobState, Op, Status } from "./ipp/constants.js";
+import { defaults } from "./ipp/template.js";
 import { isTerminal } from "./jobs.js";
 import { silentLog } from "./log.js";
 import { type Printer, startPrinter } from "./server.js";
@@ -356,12 +357,7 @@ test("concurrent reservations from two spool handles get distinct numbers", asyn
     message: "",
     created: new Date().toISOString(),
     size: 0,
-    settings: {
-      media: { key: "k", x: 1, y: 1 },
-      landscape: false,
-      copies: 1,
-      margin: 0,
-    },
+    settings: { ...defaults, media: { key: "k", x: 1, y: 1 } },
     received: false,
   });
   const recs = await Promise.all(
@@ -424,5 +420,143 @@ test("job records written before copies support load with one copy", async () =>
     assert.equal(num(findIn(attrs, Group.job, "copies")), 1);
   } finally {
     await b.close();
+  }
+});
+
+function get(
+  url: string,
+): Promise<{ status: number; type: string; body: Buffer }> {
+  return new Promise((resolve, reject) => {
+    httpRequest(url, (res) => {
+      const parts: Buffer[] = [];
+      res.on("data", (c: Buffer) => parts.push(c));
+      res.on("end", () =>
+        resolve({
+          status: res.statusCode ?? 0,
+          type: res.headers["content-type"] ?? "",
+          body: Buffer.concat(parts),
+        }),
+      );
+    })
+      .on("error", reject)
+      .end();
+  });
+}
+
+test("printer-icons point to PNG images of growing size", async () => {
+  const p = await start("icons");
+  try {
+    const m = await ipp(p, message(p, Op.getPrinterAttributes));
+    const uris = strs(findIn(m, Group.printer, "printer-icons"));
+    assert.equal(uris.length, 3);
+    const widths = [];
+    for (const u of uris) {
+      const r = await get(u);
+      assert.equal(r.status, 200, u);
+      assert.equal(r.type, "image/png");
+      assert.deepEqual(
+        r.body.subarray(0, 8),
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      );
+      widths.push(r.body.readUInt32BE(16));
+    }
+    assert.deepEqual(widths, [48, 128, 512]);
+  } finally {
+    await p.close();
+  }
+});
+
+test("Get-Printer-Attributes rejects an unsupported document-format and reports spool space", async () => {
+  const p = await start("format");
+  try {
+    const text = await ipp(
+      p,
+      message(p, Op.getPrinterAttributes, [
+        attr.mime("document-format", "text/plain"),
+      ]),
+    );
+    assert.equal(text.code, Status.documentFormatNotSupported);
+    const m = await ipp(p, message(p, Op.getPrinterAttributes, [pdfFormat]));
+    assert.equal(m.code, Status.ok);
+    const supply = findIn(m, Group.printer, "printer-supply")?.values[0]?.data;
+    assert.ok(Buffer.isBuffer(supply), "printer-supply is an octetString");
+    const level = /level=(\d+);/.exec(supply.toString("latin1"));
+    assert.ok(level && Number(level[1]) <= 100, "level is a percentage");
+  } finally {
+    await p.close();
+  }
+});
+
+test("overlapping page-ranges are a bad request", async () => {
+  const p = await start("ranges");
+  try {
+    const m = await ipp(
+      p,
+      message(
+        p,
+        Op.validateJob,
+        [],
+        [
+          attr.range(
+            "page-ranges",
+            { lower: 1, upper: 3 },
+            { lower: 2, upper: 4 },
+          ),
+        ],
+      ),
+    );
+    assert.equal(m.code, Status.badRequest);
+  } finally {
+    await p.close();
+  }
+});
+
+test("Print-Job applies page-ranges, uncollated two-sided copies and gray, and reports them", async () => {
+  const p = await start("template");
+  try {
+    const m = await ipp(
+      p,
+      message(
+        p,
+        Op.printJob,
+        [pdfFormat],
+        [
+          attr.integer("copies", 3),
+          attr.range("page-ranges", { lower: 2, upper: 2 }),
+          attr.keyword(
+            "multiple-document-handling",
+            "separate-documents-uncollated-copies",
+          ),
+          attr.keyword("sides", "two-sided-long-edge"),
+          attr.keyword("print-color-mode", "monochrome"),
+        ],
+      ),
+      pdf,
+    );
+    assert.equal(m.code, Status.ok);
+    assert.equal((await settle(p, jobId(m))).state, JobState.completed);
+    const out = await PDFDocument.load(
+      await readFile(join(p.spool.dir, "0001.pdf")),
+    );
+    assert.equal(out.getPageCount(), 3);
+    const job = await ipp(
+      p,
+      message(p, Op.getJobAttributes, [attr.integer("job-id", 1)]),
+    );
+    const at = (n: string) => findIn(job, Group.job, n);
+    assert.equal(str(at("sides")), "two-sided-long-edge");
+    assert.equal(str(at("print-color-mode")), "monochrome");
+    assert.equal(
+      str(at("multiple-document-handling")),
+      "separate-documents-uncollated-copies",
+    );
+    assert.deepEqual(at("page-ranges")?.values[0]?.data, {
+      lower: 2,
+      upper: 2,
+    });
+    assert.equal(num(at("job-impressions-completed")), 3);
+    assert.equal(num(at("job-media-sheets-completed")), 3);
+  } finally {
+    await p.close();
   }
 });

@@ -116,6 +116,11 @@ export class Jobs extends EventEmitter<{ "job:completed": [Completed] }> {
     return this.running > 0;
   }
 
+  /** Return the free space of the spool file system in percent. */
+  free(): Promise<number> {
+    return this.spool.free();
+  }
+
   /** Create a job that waits for its document. */
   async create(n: NewJob): Promise<JobRecord> {
     const rec = await this.spool.reserve((id) => ({
@@ -263,6 +268,7 @@ export class Jobs extends EventEmitter<{ "job:completed": [Completed] }> {
         const pdfPath = await this.spool.publish(rec.id);
         rec.pdf = pdfPath;
         rec.pages = out.pages;
+        rec.sheets = out.sheets;
         done = {
           state: JobState.completed,
           reason: "job-completed-successfully",

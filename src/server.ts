@@ -10,8 +10,9 @@ import { hostname } from "node:os";
 import { decode, encode, type Message } from "./ipp/codec.js";
 import { Group, Status } from "./ipp/constants.js";
 import { type Body, type Context, handle } from "./ipp/operations.js";
-import { type Media, mediaList } from "./ipp/printer.js";
 import { attr } from "./ipp/attrs.js";
+import { icons, type Media, mediaList } from "./ipp/printer.js";
+import { iconPng } from "./icon.js";
 import { type Completed, Jobs } from "./jobs.js";
 import type { Log } from "./log.js";
 import { Spool } from "./spool.js";
@@ -188,8 +189,20 @@ async function serveIpp(
   await body.drain(ctx.maxBytes).catch(() => req.destroy());
 }
 
+/** Rendered icons by path; each renders on its first request. */
+type Pictures = Map<string, Buffer>;
+
+function picture(pictures: Pictures, path: string): Buffer | undefined {
+  const icon = icons.find((i) => i.path === path);
+  if (!icon) return undefined;
+  const png = pictures.get(path) ?? iconPng(icon.size);
+  pictures.set(path, png);
+  return png;
+}
+
 async function onRequest(
   ctx: Context,
+  pictures: Pictures,
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<void> {
@@ -197,6 +210,16 @@ async function onRequest(
   if (req.method === "GET" && url.pathname === "/") {
     res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
     res.end(`${ctx.cfg.name}\n${ctx.cfg.uri}\n`);
+    return;
+  }
+  const png =
+    req.method === "GET" ? picture(pictures, url.pathname) : undefined;
+  if (png) {
+    res.writeHead(200, {
+      "Content-Type": "image/png",
+      "Content-Length": png.length,
+    });
+    res.end(png);
     return;
   }
   if (url.pathname !== path && !url.pathname.startsWith(`${path}/`)) {
@@ -256,8 +279,9 @@ export async function startPrinter(o: ServerOptions): Promise<Printer> {
     );
   });
   const ctxRef: { ctx?: Context } = {};
+  const pictures: Pictures = new Map();
   const server: Server = createServer((req, res) => {
-    void onRequest(ctxRef.ctx!, req, res);
+    void onRequest(ctxRef.ctx!, pictures, req, res);
   });
   server.on("checkContinue", (req, res) => {
     const length = Number(req.headers["content-length"] ?? 0);
@@ -266,7 +290,7 @@ export async function startPrinter(o: ServerOptions): Promise<Printer> {
       return;
     }
     res.writeContinue();
-    void onRequest(ctxRef.ctx!, req, res);
+    void onRequest(ctxRef.ctx!, pictures, req, res);
   });
   await new Promise<void>((ok, err) => {
     server.once("error", err);

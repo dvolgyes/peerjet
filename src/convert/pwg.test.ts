@@ -7,6 +7,7 @@ import { after, before, test } from "node:test";
 import { PDFDocument } from "pdf-lib";
 
 import { mediaList } from "../ipp/printer.js";
+import { defaults } from "../ipp/template.js";
 import { convertPwg } from "./pwg.js";
 
 let dir = "";
@@ -43,7 +44,7 @@ async function run(name: string, raster: Buffer) {
   const result = await convertPwg({
     input,
     output,
-    settings: { media: mediaList[0]!, landscape: false, copies: 1, margin: 0 },
+    settings: { ...defaults, media: mediaList[0]! },
     signal: new AbortController().signal,
     limits: { maxPages: 10, maxPageBytes: 1 << 20, maxOutputPages: 20 },
   });
@@ -65,6 +66,7 @@ test("two gray pages become a two-page PDF sized from pixels and resolution", as
   assert.deepEqual(result, {
     kind: "ok",
     pages: 2,
+    sheets: 2,
     format: "image/pwg-raster",
   });
   const doc = await PDFDocument.load(await readFile(output));

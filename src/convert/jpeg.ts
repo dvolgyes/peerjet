@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 
 import { PdfWriter } from "../pdf/writer.js";
+import { chosen, gray, noPages, order, sheets } from "./pages.js";
 import { type Converted, formatError, overLimit, type Task } from "./types.js";
 
 interface Frame {
@@ -57,13 +58,18 @@ export function jpegFrame(b: Buffer): Frame | string {
   return "truncated JPEG";
 }
 
-/** Embed a JPEG unchanged on one page of the job media per copy, fitted inside the margins with its aspect ratio kept. */
+/**
+ * Embed a JPEG unchanged on one page of the job media per copy, fitted inside the margins with its aspect ratio kept.
+ *
+ * A monochrome color JPEG keeps its data; a blend on the page removes the color.
+ */
 export async function convertJpeg(t: Task): Promise<Converted> {
   const data = await readFile(t.input);
   const frame = jpegFrame(data);
   if (typeof frame === "string") return formatError(frame);
   if (frame.width * frame.height * frame.components > t.limits.maxPageBytes)
     return formatError("JPEG is too large");
+  if (!chosen(t.settings, 1)) return noPages(1);
   const over = overLimit(t, 1);
   if (over) return over;
   const pt = (hmm: number) => (hmm / 2540) * 72;
@@ -86,9 +92,15 @@ export async function convertJpeg(t: Task): Promise<Converted> {
       pageWidth: pw,
       pageHeight: ph,
       box: { x: (pw - w) / 2, y: (ph - h) / 2, w, h },
+      gray: frame.components === 3 && gray(t.settings, 1),
     });
-    const pages = await pdf.finish(t.settings.copies);
-    return { kind: "ok", pages, format: "image/jpeg" };
+    const pages = await pdf.finish(order(t.settings, 1));
+    return {
+      kind: "ok",
+      pages,
+      sheets: sheets(t.settings, 1),
+      format: "image/jpeg",
+    };
   } catch (error) {
     await pdf.close();
     throw error;

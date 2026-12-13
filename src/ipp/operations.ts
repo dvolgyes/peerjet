@@ -138,9 +138,38 @@ function jobAttributes(ctx: Context, rec: JobRecord): Attribute[] {
     attr.mime("document-format", rec.format),
     attr.integer("number-of-documents", rec.received ? 1 : 0),
     attr.integer("copies", rec.settings.copies),
+    ...templateAttributes(rec.settings),
     attr.integer("job-impressions-completed", rec.pages ?? 0),
-    attr.integer("job-media-sheets-completed", rec.pages ?? 0),
+    attr.integer("job-media-sheets-completed", rec.sheets ?? rec.pages ?? 0),
   ];
+}
+
+function templateAttributes(s: JobSettings): Attribute[] {
+  const out = [
+    attr.keyword(
+      "multiple-document-handling",
+      s.collate
+        ? "separate-documents-collated-copies"
+        : "separate-documents-uncollated-copies",
+    ),
+    attr.keyword("print-color-mode", s.color),
+    attr.keyword("sides", s.sides),
+  ];
+  if (s.pages) out.push(attr.range("page-ranges", ...s.pages));
+  if (s.overrides)
+    out.push(
+      attr.collection(
+        "overrides",
+        ...s.overrides.map((o) => [
+          attr.range("pages", ...o.pages),
+          ...(o.documents
+            ? [attr.range("document-numbers", ...o.documents)]
+            : []),
+          ...(o.color ? [attr.keyword("print-color-mode", o.color)] : []),
+        ]),
+      ),
+    );
+  return out;
 }
 
 function jobBrief(ctx: Context, rec: JobRecord): AttrGroup {
@@ -228,9 +257,9 @@ type Creation =
     }
   | { ok: false; response: Message };
 
-function checkFormat(ctx: Context, req: Message): Message | undefined {
-  const op = groupAttrs(req, Group.operation);
-  const format = find(op, "document-format");
+/** Reject a document-format that the printer does not support (RFC 8011 4.2.1.1, 4.2.5.1). */
+function checkDocumentFormat(ctx: Context, req: Message): Message | undefined {
+  const format = find(groupAttrs(req, Group.operation), "document-format");
   const value = str(format);
   if (
     format &&
@@ -244,6 +273,13 @@ function checkFormat(ctx: Context, req: Message): Message | undefined {
       [format],
     );
   }
+  return undefined;
+}
+
+function checkFormat(ctx: Context, req: Message): Message | undefined {
+  const op = groupAttrs(req, Group.operation);
+  const bad = checkDocumentFormat(ctx, req);
+  if (bad) return bad;
   const compression = find(op, "compression");
   if (compression && str(compression) !== "none") {
     return fail(
@@ -260,10 +296,12 @@ function checkCreation(ctx: Context, req: Message): Creation {
   const op = groupAttrs(req, Group.operation);
   const formatError = checkFormat(ctx, req);
   if (formatError) return { ok: false, response: formatError };
-  const { settings, unsupported } = checkTemplate(
+  const { settings, unsupported, invalid } = checkTemplate(
     groupAttrs(req, Group.job),
     ctx.cfg.defaultMedia,
   );
+  if (invalid)
+    return { ok: false, response: fail(req, Status.badRequest, invalid) };
   unsupported.unshift(...unknownOperationAttributes(req));
   if (
     unsupported.length > 0 &&
@@ -532,7 +570,12 @@ function getJobs(ctx: Context, req: Message): Message {
   return reply(req, Status.ok, groups);
 }
 
-function getPrinterAttributes(ctx: Context, req: Message): Message {
+async function getPrinterAttributes(
+  ctx: Context,
+  req: Message,
+): Promise<Message> {
+  const bad = checkDocumentFormat(ctx, req);
+  if (bad) return bad;
   const requested = strs(
     find(groupAttrs(req, Group.operation), "requested-attributes"),
   );
@@ -541,6 +584,7 @@ function getPrinterAttributes(ctx: Context, req: Message): Message {
     processing: ctx.jobs.busy,
     queued: ctx.jobs.queued,
     started: ctx.started,
+    free: await ctx.jobs.free(),
   };
   const attrs = selectAttributes(
     printerAttributes(ctx.cfg, status, new Date()),

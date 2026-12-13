@@ -12,6 +12,8 @@ export interface ImagePage {
   pageWidth: number;
   pageHeight: number;
   box: { x: number; y: number; w: number; h: number };
+  /** Remove color from the rendered page with a luminosity-keeping blend. */
+  gray?: boolean;
 }
 
 function n(v: number): string {
@@ -26,8 +28,13 @@ function n(v: number): string {
  */
 export class PdfWriter {
   private readonly offsets: number[] = [0, 0, 0];
-  private readonly sheets: { image: number; content: number; box: string }[] =
-    [];
+  private readonly sheets: {
+    image: number;
+    content: number;
+    box: string;
+    gray: boolean;
+  }[] = [];
+  private blend = 0;
   private pos = 0;
 
   private readonly fh: FileHandle;
@@ -96,35 +103,43 @@ export class PdfWriter {
         ` /BitsPerComponent ${p.bits} /Filter /${p.filter}${decode} /Length ${p.data.length} >>`,
       p.data,
     );
+    const draw = `q ${n(p.box.w)} 0 0 ${n(p.box.h)} ${n(p.box.x)} ${n(p.box.y)} cm /Im0 Do Q`;
+    const area = `0 0 ${n(p.pageWidth)} ${n(p.pageHeight)} re f`;
     const ops = Buffer.from(
-      `q ${n(p.box.w)} 0 0 ${n(p.box.h)} ${n(p.box.x)} ${n(p.box.y)} cm /Im0 Do Q`,
+      p.gray ? `q 1 g ${area} Q ${draw} q /Gray gs 0.5 g ${area} Q` : draw,
       "latin1",
     );
+    if (p.gray && this.blend === 0) {
+      this.blend = this.alloc();
+      await this.object(this.blend, "<< /Type /ExtGState /BM /Saturation >>");
+    }
     await this.object(content, `<< /Length ${ops.length} >>`, ops);
     this.sheets.push({
       image,
       content,
       box: `[0 0 ${n(p.pageWidth)} ${n(p.pageHeight)}]`,
+      gray: p.gray ?? false,
     });
   }
 
   /**
-   * Write `copies` collated copies of the pages and the trailer, flush the file to disk and close it.
+   * Write the pages in `order`, given as indexes of added pages, and the trailer; flush the file to disk and close it.
    *
    * Returns the number of pages in the file.
    */
-  async finish(copies = 1): Promise<number> {
+  async finish(order: readonly number[]): Promise<number> {
     const pages: number[] = [];
-    for (let c = 0; c < copies; c++) {
-      for (const s of this.sheets) {
-        const page = this.alloc();
-        await this.object(
-          page,
-          `<< /Type /Page /Parent 2 0 R /MediaBox ${s.box}` +
-            ` /Resources << /XObject << /Im0 ${s.image} 0 R >> >> /Contents ${s.content} 0 R >>`,
-        );
-        pages.push(page);
-      }
+    for (const i of order) {
+      const s = this.sheets[i];
+      if (!s) throw new RangeError(`no page ${i}`);
+      const gs = s.gray ? ` /ExtGState << /Gray ${this.blend} 0 R >>` : "";
+      const page = this.alloc();
+      await this.object(
+        page,
+        `<< /Type /Page /Parent 2 0 R /MediaBox ${s.box}` +
+          ` /Resources << /XObject << /Im0 ${s.image} 0 R >>${gs} >> /Contents ${s.content} 0 R >>`,
+      );
+      pages.push(page);
     }
     const kids = pages.map((p) => `${p} 0 R`).join(" ");
     await this.object(
