@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { instance, txt } from "./dnssd.js";
+import { instance, paperMax, txt } from "./dnssd.js";
 import { mediaList } from "./ipp/printer.js";
 
 const cfg = {
@@ -35,4 +35,25 @@ await test("the service instance name is one DNS label of at most 63 octets with
   const long = instance("é".repeat(40));
   assert.equal(long, "é".repeat(31));
   assert.ok(Buffer.byteLength(long) <= 63);
+});
+
+/** A media size whose long edge is `y` hundredths of millimetres. */
+function size(y: number) {
+  return { key: String(y), x: 10_000, y };
+}
+
+await test("PaperMax names the PWG 5100.14 class of the longest supported media", () => {
+  const cases: [number[], string][] = [
+    [[27_940], "<legal-A4"],
+    [[27_940, 29_700], "legal-A4"],
+    [[35_560], "legal-A4"],
+    [[42_000], "isoC-A2"],
+    [[43_180], "isoC-A2"],
+    [[59_400], "isoC-A2"],
+    [[84_100], ">isoC-A2"],
+  ];
+  assert.deepEqual(
+    cases.map(([ys]) => paperMax(ys.map(size))),
+    cases.map(([, want]) => want),
+  );
 });

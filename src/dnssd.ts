@@ -5,6 +5,7 @@ import Bonjour from "bonjour-service";
 import {
   makeModel,
   maxCopies,
+  type Media,
   mediaList,
   type PrinterConfig,
   printerUuid,
@@ -35,12 +36,11 @@ export function instance(name: string): string {
   return safe(name.replaceAll(".", "-"), "name", 63);
 }
 
-/** The PaperMax class of the longest supported media (PWG 5100.14 Table 3). */
-function paperMax(): string {
-  const y = Math.max(...mediaList.map((m) => Math.max(m.x, m.y)));
+/** Return the PaperMax class of the longest of `media` (PWG 5100.14 Table 3). */
+export function paperMax(media: readonly Media[]): string {
+  const y = Math.max(...media.map((m) => Math.max(m.x, m.y)));
   if (y < 29_700) return "<legal-A4";
   if (y <= 35_560) return "legal-A4";
-  if (y <= 43_180) return "tabloid-A3";
   return y <= 59_400 ? "isoC-A2" : ">isoC-A2";
 }
 
@@ -50,7 +50,7 @@ function paperMax(): string {
  * Keys whose value is the default of Table 3 are left out: `air`, `TLS`, `note`, `priority` and usually `PaperMax`.
  */
 export function txt(cfg: PrinterConfig, uuid: string): Record<string, string> {
-  const paper = paperMax();
+  const paper = paperMax(mediaList);
   const t: Record<string, string> = {
     rp: new URL(cfg.uri).pathname.slice(1),
     txtvers: "1",
