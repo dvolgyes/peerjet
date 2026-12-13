@@ -34,7 +34,8 @@ Input formats:
   smaller than the page at the size its JFIF or Exif resolution gives (72 pixels per inch without one), and fits a
   larger image inside the margins. `fit`, `fill`, `none` and `auto-fit` work as PWG 5100.16 defines them. Without
   `orientation-requested`, the page is landscape when the image, as shown, is wider than it is tall.
-  `orientation-requested` portrait (3) and none (7) give a portrait page, and landscape (4) a landscape page.
+  `orientation-requested` portrait (3) and none (7) give a portrait page, and landscape (4) a landscape page. An
+  embedded ICC colour profile goes into the PDF with the image, so a viewer shows the colours the profile defines.
 
 Raster and JPEG output is image-based, so the text in it is not searchable.
 

@@ -13,6 +13,8 @@ interface Frame {
   turn: number;
   /** Horizontal and vertical pixels per inch from JFIF or Exif; absent when the stream gives none. */
   dpi?: [number, number];
+  /** The embedded ICC profile, when it is complete and matches the components. */
+  icc?: Buffer;
 }
 
 /** Exif data that placement uses. */
@@ -22,6 +24,11 @@ interface Exif {
 }
 
 type Matrix = [number, number, number, number, number, number];
+
+const iccTag = Buffer.from("ICC_PROFILE\0", "latin1");
+
+/** The ICC color space signature for each supported component count. */
+const iccSpace: Record<number, string> = { 1: "GRAY", 3: "RGB " };
 
 const supportedSof = new Set([0xc0, 0xc1, 0xc2]);
 
@@ -125,11 +132,37 @@ function place(
  *
  * A JFIF density takes precedence over an Exif resolution.
  */
+/**
+ * Join the APP2 ICC_PROFILE chunks of a JPEG into one profile (ICC.1 annex B.4).
+ *
+ * Gives `undefined` unless every chunk names the same count, each sequence number from 1 to the count occurs once,
+ * and the joined profile has the declared size, the `acsp` signature and the color space of `components`.
+ */
+function profile(
+  chunks: readonly Buffer[],
+  components: number,
+): Buffer | undefined {
+  const count = chunks[0]?.[13];
+  if (!count || chunks.length !== count) return undefined;
+  const parts: Buffer[] = [];
+  for (const c of chunks) {
+    const seq = c[12]!;
+    if (c[13] !== count || seq < 1 || seq > count || parts[seq - 1])
+      return undefined;
+    parts[seq - 1] = c.subarray(14);
+  }
+  const p = Buffer.concat(parts);
+  if (p.length < 128 || p.readUInt32BE(0) !== p.length) return undefined;
+  if (p.toString("latin1", 36, 40) !== "acsp") return undefined;
+  return p.toString("latin1", 16, 20) === iccSpace[components] ? p : undefined;
+}
+
 function jpegFrame(b: Buffer): Frame | string {
   if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8)
     return "missing JPEG start-of-image marker";
   let meta: Exif | undefined;
   let density: [number, number] | undefined;
+  const chunks: Buffer[] = [];
   let pos = 2;
   while (pos + 4 <= b.length) {
     if (b[pos] !== 0xff) return "corrupt JPEG marker sequence";
@@ -149,6 +182,8 @@ function jpegFrame(b: Buffer): Frame | string {
     const payload = b.subarray(pos + 4, pos + 2 + len);
     if (marker === 0xe0) density ??= jfif(payload);
     if (marker === 0xe1) meta ??= exif(payload);
+    if (marker === 0xe2 && payload.subarray(0, 12).equals(iccTag))
+      chunks.push(payload);
     if (
       marker >= 0xc0 &&
       marker <= 0xcf &&
@@ -159,12 +194,15 @@ function jpegFrame(b: Buffer): Frame | string {
       if (!supportedSof.has(marker)) return "unsupported JPEG coding process";
       if (pos + 10 > b.length) return "truncated JPEG frame header";
       const dpi = density ?? meta?.dpi;
+      const components = b[pos + 9]!;
+      const icc = profile(chunks, components);
       const frame = {
         height: b.readUInt16BE(pos + 5),
         width: b.readUInt16BE(pos + 7),
-        components: b[pos + 9]!,
+        components,
         turn: meta?.turn ?? 1,
         ...(dpi ? { dpi } : {}),
+        ...(icc ? { icc } : {}),
       };
       if (b[pos + 4] !== 8) return "JPEG precision other than 8 bits";
       if (frame.width === 0 || frame.height === 0)
@@ -214,6 +252,7 @@ function pt(hmm: number): number {
  * The page shows the image turned and mirrored as its Exif Orientation asks.
  * Without `orientation-requested`, the page is landscape when the shown image is wider than it is tall.
  * A monochrome color JPEG keeps its data; a blend on the page removes the color.
+ * A complete embedded ICC profile that matches the components becomes the image color space.
  */
 export async function convertJpeg(t: Task): Promise<Converted> {
   const data = await readFile(t.input);
@@ -249,6 +288,7 @@ export async function convertJpeg(t: Task): Promise<Converted> {
       pageHeight: ph,
       matrix: place(frame.turn, (pw - w) / 2, (ph - h) / 2, w, h),
       gray: frame.components === 3 && gray(t.settings, 1),
+      ...(frame.icc ? { icc: frame.icc } : {}),
     });
     const pages = await pdf.finish(order(t.settings, 1));
     return {

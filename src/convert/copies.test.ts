@@ -5,7 +5,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 
-import { PDFDocument, PDFName, PDFRawStream, rgb } from "pdf-lib";
+import {
+  PDFArray,
+  PDFDict,
+  PDFDocument,
+  PDFName,
+  PDFNumber,
+  PDFRawStream,
+  rgb,
+} from "pdf-lib";
 
 import { mediaList } from "../ipp/printer.js";
 import { defaults, type JobSettings } from "../ipp/template.js";
@@ -753,4 +761,109 @@ void test("without orientation-requested a JPEG page turns to match the image sh
     }),
   );
   got.forEach((s, i) => assert.deepEqual(s, cases[i]![2], `case ${i}`));
+});
+
+const rgbJpeg = Buffer.from([
+  0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x00, 0x10, 0x00, 0x20, 0x03, 0x01,
+  0x11, 0x00, 0x02, 0x11, 0x00, 0x03, 0x11, 0x00, 0xff, 0xd9,
+]);
+
+/** A minimal ICC profile header of `size` octets for color space `cs`, filled with a pattern. */
+function profile(cs: string, size = 300): Buffer {
+  const p = Buffer.alloc(size);
+  for (let i = 128; i < size; i++) p[i] = i % 251;
+  p.writeUInt32BE(size, 0);
+  p.write(cs, 16, "latin1");
+  p.write("acsp", 36, "latin1");
+  return p;
+}
+
+/** Insert APP2 ICC_PROFILE segments after SOI; each chunk is [sequence, count, data]. */
+function icc(image: Buffer, chunks: [number, number, Buffer][]): Buffer {
+  const segs = chunks.map(([n, count, data]) => {
+    const head = Buffer.alloc(18);
+    head.writeUInt16BE(0xffe2, 0);
+    head.writeUInt16BE(16 + data.length, 2);
+    head.write("ICC_PROFILE\0", 4, "latin1");
+    head[16] = n;
+    head[17] = count;
+    return Buffer.concat([head, data]);
+  });
+  return Buffer.concat([image.subarray(0, 2), ...segs, image.subarray(2)]);
+}
+
+/** The image color space of page 1: a name, or the /N, /Alternate and data of an ICCBased stream. */
+async function space(path: string) {
+  const doc = await PDFDocument.load(await readFile(path));
+  const res = doc.getPage(0).node.Resources();
+  const xo = res?.lookup(PDFName.of("XObject"), PDFDict);
+  const img = xo?.lookup(PDFName.of("Im0"));
+  assert.ok(img instanceof PDFRawStream);
+  const cs = img.dict.lookup(PDFName.of("ColorSpace"));
+  if (cs instanceof PDFName) return cs.asString();
+  assert.ok(cs instanceof PDFArray);
+  assert.equal(cs.lookup(0, PDFName).asString(), "/ICCBased");
+  const s = cs.lookup(1);
+  assert.ok(s instanceof PDFRawStream);
+  return {
+    n: s.dict.lookup(PDFName.of("N"), PDFNumber).asNumber(),
+    alt: s.dict.lookup(PDFName.of("Alternate"), PDFName).asString(),
+    data: Buffer.from(s.contents),
+  };
+}
+
+void test("an embedded ICC profile becomes the ICCBased color space of a JPEG", async () => {
+  const g = profile("GRAY", 400);
+  const c = profile("RGB ");
+  const inputs = [
+    icc(jpeg, [
+      [2, 3, g.subarray(100, 250)],
+      [1, 3, g.subarray(0, 100)],
+      [3, 3, g.subarray(250)],
+    ]),
+    icc(rgbJpeg, [[1, 1, c]]),
+  ];
+  const got = await Promise.all(
+    inputs.map(async (input) => {
+      const r = await run(convertJpeg, input);
+      assert.equal(r.result.kind, "ok");
+      return space(r.output);
+    }),
+  );
+  assert.deepEqual(got, [
+    { n: 1, alt: "/DeviceGray", data: g },
+    { n: 3, alt: "/DeviceRGB", data: c },
+  ]);
+});
+
+void test("a broken ICC profile is ignored and the JPEG keeps its device color space", async () => {
+  const g = profile("GRAY");
+  const noSig = Buffer.from(g);
+  noSig.write("xxxx", 36, "latin1");
+  const long = Buffer.from(g);
+  long.writeUInt32BE(g.length + 1, 0);
+  const inputs = [
+    icc(jpeg, [[1, 2, g.subarray(0, 150)]]),
+    icc(jpeg, [
+      [1, 2, g.subarray(0, 150)],
+      [1, 2, g.subarray(150)],
+    ]),
+    icc(jpeg, [
+      [1, 2, g.subarray(0, 150)],
+      [2, 3, g.subarray(150)],
+    ]),
+    icc(jpeg, [[1, 1, profile("RGB ")]]),
+    icc(jpeg, [[1, 1, noSig]]),
+    icc(jpeg, [[1, 1, long]]),
+    icc(jpeg, [[0, 0, g]]),
+    icc(jpeg, [[1, 1, g.subarray(0, 100)]]),
+  ];
+  const got = await Promise.all(
+    inputs.map(async (input) => {
+      const r = await run(convertJpeg, input);
+      assert.equal(r.result.kind, "ok");
+      return space(r.output);
+    }),
+  );
+  got.forEach((s, i) => assert.equal(s, "/DeviceGray", `case ${i}`));
 });

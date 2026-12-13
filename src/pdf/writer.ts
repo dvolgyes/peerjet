@@ -15,7 +15,11 @@ export interface ImagePage {
   matrix: readonly [number, number, number, number, number, number];
   /** Remove color from the rendered page with a luminosity-keeping blend. */
   gray?: boolean;
+  /** An ICC profile for the image data; `colorSpace` becomes its alternate. */
+  icc?: Buffer;
 }
+
+const channels = { DeviceGray: 1, DeviceRGB: 3, DeviceCMYK: 4 } as const;
 
 function n(v: number): string {
   return Number(v.toFixed(3)).toString();
@@ -93,9 +97,19 @@ export class PdfWriter {
     const image = this.alloc();
     const content = this.alloc();
     const decode = p.decode ? ` /Decode [${p.decode.join(" ")}]` : "";
+    let cs = `/${p.colorSpace}`;
+    if (p.icc) {
+      const profile = this.alloc();
+      await this.object(
+        profile,
+        `<< /N ${channels[p.colorSpace]} /Alternate /${p.colorSpace} /Length ${p.icc.length} >>`,
+        p.icc,
+      );
+      cs = `[/ICCBased ${profile} 0 R]`;
+    }
     await this.object(
       image,
-      `<< /Type /XObject /Subtype /Image /Width ${p.width} /Height ${p.height} /ColorSpace /${p.colorSpace}` +
+      `<< /Type /XObject /Subtype /Image /Width ${p.width} /Height ${p.height} /ColorSpace ${cs}` +
         ` /BitsPerComponent ${p.bits} /Filter /${p.filter}${decode} /Length ${p.data.length} >>`,
       p.data,
     );
