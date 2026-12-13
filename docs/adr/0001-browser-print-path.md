@@ -10,7 +10,8 @@ cannot print without the dialog, and it cannot learn whether the printer printed
 Spike S1 (2026-12-13) tested four variants on a page with the peer-file-send policy plus `frame-src blob:`. The page
 fetched a PDF as bytes and made a `blob:` URL. In each variant the print preview showed the PDF page: an off-screen
 iframe with `print()`, a `display:none` iframe with `print()`, a visible iframe with `print()`, and a new tab with the
-browser PDF viewer. Chrome 159 loaded all frames with no CSP violation.
+browser PDF viewer. The owner ran the variants in Chrome; Chrome 159 loaded all frames with no CSP violation. Firefox is
+not tested yet; increment 6 tests it with the real station page.
 
 ## Decision
 
