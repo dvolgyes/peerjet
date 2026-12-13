@@ -1,0 +1,189 @@
+# peerjet plan — shared printers over peer-to-peer links
+
+## Context
+
+peerjet is now a Node IPP printer that writes PDFs to a spool folder. The owner wants to share printers instead: a
+**print station** (a device with printer access) shows a code and a QR code, and **senders** connect with that code and
+send files to print. The transport comes from `../peer-file-send` (pfs): Trystero signaling over trackers, Nostr and
+MQTT, a room ID or word phrase with a slow derivation, QR codes, and a negotiated data channel with an acknowledgement
+window and a chained digest. The visual design comes from the untracked `folio/` folder ("Folio · Print station").
+
+Four products, one protocol:
+
+| Product | Runtime | Role | Stage |
+| -- | -- | -- | -- |
+| Web print station | Browser (static page) | Station: shows the code, accepts many senders at once, operator approves each print in the browser print dialog | **Now** |
+| Web sender | Browser (same page, opened by link or QR) | Sender: picks files, sends, sees each outcome | **Now** |
+| CLI print station | Node, `npx peerjet station` | Station: code and QR in the terminal, can reuse a code, prints with no popup, `--printer` picks the printer | Later |
+| IPP bridge | Node, `npx peerjet ipp` | Sender: an IPP printer for the OS; each job goes to a station | Later |
+
+This document is the reference plan for all stages; update it when a decision changes.
+
+## Owner decisions (2026-12-13)
+
+| # | Topic | Decision |
+| -- | -- | -- |
+| 8 | Reuse of pfs | pfs is reorganized so that it exports its primitives; pfs itself and peerjet import them from the `peer-file-send` package. No separate core project. |
+| 9 | When bytes move | On arrival: the station accepts each offer within limits and holds the file; the operator previews and decides later. |
+| 10 | Design | Folio (`folio/Folio.md`, `Folio.png`, `Folio.html`); page mechanics (CSP, import map, scanner, help) from pfs. |
+| 11 | Code lifetime | Ephemeral by default. An opt-in long-term mode keeps the code in the station page URL, so a bookmark keeps the station. |
+| 12 | Where the kept code goes | URL fragment `#station=CODE` (never sent to the server). Sender links keep the plain pfs form `#CODE`. |
+
+Earlier open questions 6 (`orientation-requested` for PDF/PWG) and 7 (TLA+ timing) stay open; 7 is placed in the release
+increment below.
+
+## Architecture
+
+**Dependency direction.** `peer-file-send` (primitives) ← `peerjet/src/core` (protocol, queue, conversion; no DOM, no
+`node:`) ← runtime shells (`src/web`, `src/cli`, `src/ipp`).
+
+**pfs reorganization (in `../peer-file-send`, its own commits and tests).**
+
+- `package.json` `exports`: `./core/*` and `./p2p/*` (compiled JS plus `.d.ts`), and the scanner module if it separates
+  cleanly from `src/web/main.ts`.
+- `appId` becomes a parameter of `open()` and `roomName()` callers; the derivation salts stay, so pfs rooms and IDs do
+  not change.
+- `src/p2p/session.ts` splits into a multi-peer `room.ts` (join, per-peer `hello` with a version and an app role,
+  per-peer control send, rejoin with backoff, relay errors) and the existing pair lock as pfs policy on top of it.
+- `transfer.ts`, `wire.ts`, `digest.ts`, `id.ts`, `phrase.ts`, `qr.ts`, `text.ts`, `name.ts`, `config.ts`,
+  `signaling.ts` are exported unchanged.
+- Check: every pfs unit, e2e and browser test passes with no behaviour change.
+- Until a pfs release exists, peerjet uses `"peer-file-send": "file:../peer-file-send"`; CI on GitHub needs the released
+  version (blocker for CI only).
+
+**peerjet layout after the redesign.**
+
+```text
+src/core/     protocol.ts   station protocol v1 and validators
+              queue.ts      station state machine (senders, files, decisions), pure
+src/convert/  pdf.ts jpeg.ts png.ts pwg.ts media.ts pages.ts   bytes in, bytes out; shared by web, CLI and IPP
+src/pdf/      writer.ts     writes to a byte sink instead of a FileHandle
+src/link/     station.ts sender.ts   runtime-neutral sessions over the pfs room and transfer
+src/web/      index.html main.ts station.ts sender.ts print.ts style.css fonts/   (Folio design)
+src/cli/      cli.ts (subcommands `station`, `ipp`)   lp.ts (CUPS lp/lpstat)
+src/ipp/ server.ts jobs.ts spool.ts dnssd.ts   existing IPP printer; new sink "send to station"
+docs/adr/     ADRs, written in the increment that makes the decision (station protocol, kept station code, print path)
+PLAN.md
+```
+
+**Station protocol v1** (`appId` `github.com/dvolgyes/peerjet`, so pfs and peerjet rooms never meet). Control messages
+on the pfs control action (JSON, 8 KiB limit, validator before use):
+
+- `hello {version, role: station|sender, name?, token?}`: the station sends its display name; a sender sends a random
+  128-bit `token` that stays the same across its reconnects.
+- `offer {file, name, bytes, type, transfer}`: sender to station, one per file; `file` is a sender-local number; `type`
+  is `pdf`, `jpeg` or `png`.
+- `accept {file}` / `refuse {file, reason}`: the station accepts within its limits (decision 9) and refuses with a
+  reason otherwise.
+- `cancel {file}`: the sender withdraws a file before the decision.
+- `result {file, outcome: printed|declined|failed, reason?}`: after the operator decides (web) or after `lp` returns
+  (CLI). "Printed" means the operator confirmed the submission, not physical output.
+- `busy`: the station has its maximum number of senders.
+
+Bytes: one file at a time per sender, on the pfs negotiated data channel of that peer's connection, with the pfs window,
+`end {bytes, digest}` and `done`. The station never prints the same `(token, file)` twice; after a reconnect the sender
+offers its unfinished files again and the station answers from its record (Folio rule "Never replay a print request
+automatically").
+
+**Station limits (defaults, configurable):** 8 senders, 20 queued files per sender, 50 MB per file, 500 pages per file,
+512 MB held in total. Above a limit the station refuses with a reason that the sender shows.
+
+**Web station (Folio stages Connect, Select, Review, Confirm, Results).**
+
+- Connect: station name, QR, toggle "8 words" or "128-bit code" (two different credentials, not equal entropy), Copy
+  code, state "Listening".
+- Long-term mode: a "Keep this code" switch rewrites the address to `#station=CODE` with `history.replaceState`; without
+  it the fragment is removed after reading, as in pfs. A "New code" action replaces a kept code.
+- Queue: per file the name (bold), sender name marked "not verified", size, pages, and a preview.
+- Print: the click opens the browser print dialog for the converted PDF. After the dialog closes the operator chooses
+  Printed, Retry or Decline; the result goes to the sender.
+- History: file, time, outcome; in memory only.
+- Conversion runs in the station: PDF is checked (pdf-lib, page and size limits) and passed on; JPEG goes through the
+  existing `jpeg.ts`; PNG through pdf-lib `embedPng`.
+
+**Web sender.** Scan QR or "Enter code manually" (pfs scanner and parser), connect, multi-file picker (PDF strongly
+preferred; JPEG and PNG accepted), Send (count), per-file state (sending, waiting for the operator, Printed, Declined,
+Failed), stays connected until every file has a result, "Send more" reconnects to the same station.
+
+**CLI station (later).** `peerjet station [--code CODE | --words "..."] [--printer NAME] [--list-printers] [limits]`.
+Prints the code, the words and a terminal QR (pfs `qr.terminal`); the same `--code` recreates the station in a later
+run. Each accepted file goes to `lp -d PRINTER -- FILE` through `spawn` without a shell; `--printer` must be a name from
+`lpstat -e`, the default is the system default printer. No popup, so each job is logged to stderr and the limits also
+apply per minute.
+
+**IPP bridge (later).** The existing IPP server with a second sink: `peerjet ipp --station CODE` offers each converted
+job PDF to the station as a sender; the IPP job state follows the result (printed → completed, declined → canceled,
+failed → aborted). The spool sink stays as `--spool DIR` for local use and tests.
+
+## Unknowns to test first (spikes; each ends in an ADR or a PLAN.md note)
+
+- **S1, browser print of a received PDF (decides the print path).** Prediction: a hidden `iframe` with a `blob:` PDF URL
+  and `contentWindow.print()` inside the click opens the print dialog in Chromium and Firefox under a CSP that adds only
+  `frame-src blob:`. Falsified by: no dialog, a CSP violation that needs more, or a print of the empty frame. Fallback:
+  open the blob in a new tab with the browser PDF viewer, and the operator prints there. Check: Chromium through Chrome
+  automation, Firefox by the owner by hand (the dialog is not testable headless).
+- **S2, many senders in one room (decides the session shape).** Prediction: with the pfs relay hub, one station and 4
+  werift senders each get their own connection and data channel id 2 to the station, and transfer in parallel. Trystero
+  rooms are a full mesh, so senders also connect to each other; measure the connection count and confirm that a sender
+  can ignore non-station peers. Falsified by: channel id clashes, a sender that blocks another, or a mesh cost that
+  breaks 8 senders. Fallback: a short handoff from the public room to a private room per sender.
+- **S3, pfs modules in the peerjet page.** Prediction: the peerjet page imports `peer-file-send` core and p2p modules,
+  Trystero, mqtt and noble through one hashed import map, as pfs ADR 0004 does.
+
+## Security (Deliberate; reviewed again at each increment)
+
+| Boundary | Threat | Control | Check that fails without it |
+| -- | -- | -- | -- |
+| Code holder → printer | Unwanted prints (CLI prints with no popup) | Code secrecy as pfs ADR 0002; per-file and per-minute limits; stderr job log | Offers over each limit are refused |
+| Sender → station | Hostile or huge PDF/image | Size, page and held-byte limits before and during receive; pdf-lib checks; conversion off the UI thread | Oversized offer, extra bytes, 501-page PDF, malformed PDF |
+| Sender → station | Replay or double print after reconnect | `(token, file)` record | Re-offer after reconnect gets the old result, no second print |
+| Sender → sender | IP exposure and messages in the full mesh | Senders ignore non-station peers; stated limit | A sender's message to another sender has no effect |
+| Peer → UI / terminal | Markup or escapes in names | `textContent` only; pfs `text.ts` | Names with HTML and ANSI escapes |
+| Kept code | Bookmark or synced history leaks the code | Opt-in only, fragment only, "New code" rotates | Without the switch the fragment is gone after load |
+| CLI → OS | Command injection through printer or file name | `spawn` with an argument array, `--`, printer name from `lpstat` | Printer name `x;rm`, file name `-o foo` |
+| IPP bridge | Remote use of the local printer | Binds `127.0.0.1` by default (as now) | — |
+| Crypto | ID lengths, derivations, a long-lived code | pfs ADR 0002 unchanged except `appId` and the kept-code lifetime | Open for specialist review; a release needs your decision, as in pfs |
+
+## Increments
+
+Each ends with `pre-commit run --all` and one commit per repository; nothing is pushed or published without a request.
+
+00. **Plan in the repository** (done): this `PLAN.md`. Open: whether `folio/` goes into the repository as
+    `docs/design/folio/`.
+01. **Spikes S1, S2, S3** with ADR 0003 (print path) and notes in PLAN.md. Stop and report if S1 or S2 is falsified.
+02. **pfs reorganization** (repository `../peer-file-send`): exports, `appId` parameter, `room.ts` plus pair policy.
+    Check: the full pfs test suite passes unchanged.
+03. **Protocol and queue** (`src/core`): validators and the pure station state machine. Check: unit tests for limits,
+    cancel, refuse, `busy`, reconnect without double print.
+04. **Bytes-based conversion:** `pdf/writer.ts` and `convert/*` take and return bytes; no `node:` import in them; PNG
+    via pdf-lib. Check: the existing 80 tests pass; a browser test converts a JPEG and a PNG.
+05. **Sessions** (`src/link`): station and sender over the pfs room. Check: Node e2e through the pfs relay hub with 1
+    station and 3 senders in parallel, byte-equal files, every result delivered, a ninth sender gets `busy`.
+06. **Web pages** (Folio design, DM Sans self-hosted with its licence). Check: Playwright in Chromium and Firefox with
+    one station page and two sender pages; `print()` replaced by a recorder; kept-code URL; a CSP violation or console
+    error fails the test.
+07. **Pages deployment** workflow (pinned actions), when you ask to push.
+08. **CLI station** (later): terminal QR, `--code`, `lp`, `--printer`, `--list-printers`. Check: e2e with a fake `lp` on
+    `PATH`, then one real print to a CUPS queue that points at the peerjet IPP spool.
+09. **IPP bridge** (later): `peerjet ipp --station CODE`. Check: `ipptool` print-job → CLI station → fake `lp`; the IPP
+    job state follows the result.
+10. **Release preparation:** README with limits and accepted risks, TLA+ model of the station queue (many senders,
+    reconnects, no double print, every file gets one result), your decision on the security review.
+
+## Verification
+
+- `npm test` in both repositories after each increment; pfs `test:e2e` and `test:browser` after increment 2.
+- Node e2e with the pfs relay hub (no public relays) for sessions, CLI station and IPP bridge.
+- Playwright (Chromium, Firefox) for both pages; the real print dialog by hand in Chromium (Chrome automation) and
+  Firefox (owner).
+- Manual: one phone sender to one desktop station through the public relays.
+- Limits: Safari not tested; public relays and NAT not reproducible in tests; physical print output not verifiable.
+
+## Critical files
+
+- peerjet: new `PLAN.md`, `docs/adr/*`, `src/core/*`, `src/link/*`, `src/web/*`, `src/cli/*`; changed
+  `src/pdf/writer.ts`, `src/convert/*`, `src/server.ts`, `src/cli.ts`, `package.json`, `README.md`, `scripts/run.sh`.
+- pfs: `package.json` (`exports`), `src/p2p/session.ts` → `room.ts` plus pair policy, `src/core/id.ts` (`appId`),
+  `src/web/main.ts` (scanner split).
+- Reused as is: pfs `src/core/{transfer,digest,id,phrase,qr,text,name}.ts`, `src/p2p/{wire,signaling,config,watch}.ts`,
+  `tests/relay-hub/hub.ts`, `scripts/web.mjs` (pattern); peerjet `src/convert/{media,jpeg,pdf,pages}.ts`, `src/ipp/*`.
