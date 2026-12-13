@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { Command, InvalidArgumentError } from "commander";
 
 import { formatNames } from "./ipp/printer.js";
+import { safe } from "./ipp/strings.js";
 import { stderrLog } from "./log.js";
 import { startPrinter } from "./server.js";
 
@@ -26,6 +27,15 @@ function parsePort(v: string): number {
   if (!Number.isInteger(n) || n < 0 || n > 65535)
     throw new InvalidArgumentError("must be an integer from 0 to 65535");
   return n;
+}
+
+function parseName(v: string): string {
+  const s = v.normalize("NFC");
+  if (s === "" || safe(s, "name", 127) !== s)
+    throw new InvalidArgumentError(
+      "must be 1 to 127 octets of UTF-8 without control characters",
+    );
+  return s;
 }
 
 function parseFormats(v: string): string[] {
@@ -57,7 +67,7 @@ export function program(): Command {
       "Run a virtual IPP printer that saves every print job as a numbered PDF.",
     )
     .version(packageVersion())
-    .option("--name <name>", "printer name", "Virtual PDF Printer")
+    .option("--name <name>", "printer name", parseName, "Virtual PDF Printer")
     .option("--host <address>", "address to listen on", "127.0.0.1")
     .option("--port <port>", "TCP port to listen on", parsePort, 8631)
     .option("--spool <dir>", "directory for the PDF files", "./spool")

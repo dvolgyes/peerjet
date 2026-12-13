@@ -13,7 +13,7 @@ The command writes the printer URI, `ipp://127.0.0.1:8631/ipp/print`, to stdout.
 
 | Option | Default | Meaning |
 | -- | -- | -- |
-| `--name <name>` | `Virtual PDF Printer` | Printer name |
+| `--name <name>` | `Virtual PDF Printer` | Printer name: 1 to 127 octets, no control characters |
 | `--host <address>` | `127.0.0.1` | Listen address |
 | `--port <port>` | `8631` | TCP port |
 | `--spool <dir>` | `./spool` | Output directory |

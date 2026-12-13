@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -19,4 +19,20 @@ await test("--version prints the version of package.json", () => {
     encoding: "utf8",
   });
   assert.equal(out, `${meta.version}\n`);
+});
+
+await test("--name with a control character or over 127 octets is refused", () => {
+  const bin = fileURLToPath(new URL("bin.js", import.meta.url));
+  for (const name of ["bad\u0007name", "", "é".repeat(64)]) {
+    const r = spawnSync(
+      process.execPath,
+      [bin, "--name", name, "--port", "0"],
+      {
+        encoding: "utf8",
+        timeout: 5000,
+      },
+    );
+    assert.notEqual(r.status, 0, JSON.stringify(name));
+    assert.match(r.stderr, /--name/);
+  }
 });
