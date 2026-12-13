@@ -1,5 +1,95 @@
 # peerjet
 
+PeerJet is a virtual IPP printer. Applications print to it like to a network printer, and it saves each job as a
+numbered PDF file. This is a proof of concept.
+
+## Usage
+
+```sh
+npx peerjet --spool ./spool
+```
+
+The command writes the printer URI, `ipp://127.0.0.1:8631/ipp/print`, to stdout. Logs go to stderr.
+
+| Option | Default | Meaning |
+| -- | -- | -- |
+| `--name <name>` | `Virtual PDF Printer` | Printer name |
+| `--host <address>` | `127.0.0.1` | Listen address |
+| `--port <port>` | `8631` | TCP port |
+| `--spool <dir>` | `./spool` | Output directory |
+| `--formats <list>` | `pdf,pwg,jpeg` | Accepted and advertised input formats |
+| `--advertise-host <host>` | listen address | Host name in the printer URI |
+| `--debug` | off | Log each IPP request |
+
+Each completed job becomes `spool/0001.pdf`, `spool/0002.pdf` and so on. A job number is never used twice, also after a
+restart. Canceled and failed jobs use a number but make no file, so gaps can occur. The service never overwrites an
+existing PDF. `spool/.work/` holds job records and spooled input; do not edit it while the service runs.
+
+Input formats:
+
+- `application/pdf`: the service checks the PDF and stores the original bytes unchanged.
+- `image/pwg-raster`: 8-bit gray, RGB and CMYK, and 1-bit black, become image-only PDF pages.
+- `image/jpeg`: the image is centered on the requested media (A4 by default).
+
+Raster and JPEG output is image-based, so the text in it is not searchable.
+
+## Quick start with CUPS (Linux)
+
+Terminal 1, keep it open:
+
+```sh
+scripts/run.sh
+```
+
+Terminal 2:
+
+```sh
+scripts/install.sh          # once; asks for the sudo password
+scripts/test-print.sh       # prints a text page, shows the new PDF path
+scripts/test-print.sh a.pdf # prints a file
+scripts/uninstall.sh        # removes the queue
+```
+
+After `install.sh`, the `VirtualPDF` printer also shows in the print dialog of desktop applications.
+Keep the server running while you print.
+If a job does not arrive, `lpstat -p VirtualPDF -o` shows the queue state, and `cupsenable VirtualPDF` restarts a stopped
+queue.
+`PEERJET_PORT`, `PEERJET_SPOOL` and `PEERJET_QUEUE` change the defaults.
+
+## Registration
+
+These commands are not tested on Windows or macOS; they can require administrator rights.
+
+```powershell
+Add-Printer -Name "Virtual PDF Printer" -IppURL "http://127.0.0.1:8631/ipp/print"
+```
+
+```sh
+lpadmin -p VirtualPDF -E -v ipp://127.0.0.1:8631/ipp/print -m everywhere
+```
+
+## Test status
+
+| Client | Status |
+| -- | -- |
+| CUPS 2.4 `ipptool`: `ipp-1.1.test` (includes Cancel-Job), `ipp-2.0.test`, `print-job`, `create-job`, `validate-job`, `get-jobs`, `get-job-attributes`, `print-job-media-col` | Tested on Linux, all pass |
+| CUPS 2.4 `ipptool`: `ipp-2.1.test`, `ipp-2.2.test`, `ipp-everywhere.test` | Fail: job hold, priority, notifications, page ranges, supplies and icons are not implemented |
+| `driverless` (cups-filters) PPD generation | Tested on Linux |
+| Ghostscript-made PWG raster (gray, RGB, CMYK, 1-bit) and JPEG | Tested on Linux, output checked with `pdfinfo` and `mutool` |
+| Linux CUPS queue (`lpadmin -m everywhere`) | Not tested |
+| Windows (Microsoft IPP Class Driver) | Not tested |
+| macOS | Not tested |
+
+## Known limitations
+
+- No mDNS discovery: register the printer with its URI.
+- No TLS and no authentication: keep the default `127.0.0.1` listen address.
+- One document per job; copies 1; one-sided; A4 and Letter only.
+- `print-color-mode=monochrome` changes only PWG raster output, because the client renders the raster. PDF and JPEG
+  input stay in color.
+- No `image/urf` (Apple raster); macOS may need it.
+- Conversions run in the service process, two at a time, with a 120 s deadline per job.
+
 ## Development
 
 ```sh

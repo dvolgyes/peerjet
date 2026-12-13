@@ -132,3 +132,5 @@ AGENTS.local.md
 *.npz
 *.npy
 mnt/
+#PeerJet default spool
+/spool/

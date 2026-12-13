@@ -28,7 +28,8 @@
     "coverage": "npm run build && node --test --experimental-test-coverage --test-coverage-include='dist/**' --test-coverage-exclude='dist/**/*.test.js' 'dist/**/*.test.js'"
   },
   "dependencies": {
-    "commander": "^15.1.0"
+    "commander": "^15.1.0",
+    "pdf-lib": "1.17.1"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

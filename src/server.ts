@@ -1,0 +1,299 @@
+import {
+  createServer,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+} from "node:http";
+import type { AddressInfo } from "node:net";
+import { hostname } from "node:os";
+
+import { decode, encode, type Message } from "./ipp/codec.js";
+import { Group, Status } from "./ipp/constants.js";
+import { type Body, type Context, handle } from "./ipp/operations.js";
+import { type Media, mediaList } from "./ipp/printer.js";
+import { attr } from "./ipp/attrs.js";
+import { type Completed, Jobs } from "./jobs.js";
+import type { Log } from "./log.js";
+import { Spool } from "./spool.js";
+
+export interface ServerOptions {
+  name: string;
+  host: string;
+  port: number;
+  advertiseHost?: string;
+  spool: string;
+  formats: readonly string[];
+  log: Log;
+  maxBytes?: number;
+  deadlineMs?: number;
+  defaultMedia?: Media;
+}
+
+/** A running printer: its URI, its job table and a way to stop it. */
+export interface Printer {
+  uri: string;
+  jobs: Jobs;
+  spool: Spool;
+  close(): Promise<void>;
+}
+
+const path = "/ipp/print";
+const maxHeader = 1 << 20;
+
+function printerUri(o: ServerOptions, port: number): string {
+  let host = o.advertiseHost ?? o.host;
+  if (!o.advertiseHost && (host === "0.0.0.0" || host === "::")) {
+    host = hostname();
+    o.log.warn(
+      `listening on all interfaces; advertising host name ${host} (use --advertise-host to change)`,
+    );
+  }
+  if (host.includes(":") && !host.startsWith("[")) host = `[${host}]`;
+  return `ipp://${host}:${port}${path}`;
+}
+
+function makeBody(
+  first: Buffer,
+  it: AsyncIterator<Buffer>,
+): Body & { drain(limit: number): Promise<void> } {
+  const pending: Buffer[] = first.length > 0 ? [first] : [];
+  let done = false;
+  const pull = async (): Promise<Buffer | undefined> => {
+    if (pending.length > 0) return pending.shift();
+    if (done) return undefined;
+    const r = await it.next();
+    if (r.done) {
+      done = true;
+      return undefined;
+    }
+    return r.value;
+  };
+  return {
+    async empty() {
+      for (;;) {
+        const c = await pull();
+        if (c === undefined) return true;
+        if (c.length > 0) {
+          pending.unshift(c);
+          return false;
+        }
+      }
+    },
+    data: {
+      async *[Symbol.asyncIterator]() {
+        for (;;) {
+          const c = await pull();
+          if (c === undefined) return;
+          yield c;
+        }
+      },
+    },
+    async drain(limit: number) {
+      let n = 0;
+      for (;;) {
+        const c = await pull();
+        if (c === undefined) return;
+        n += c.length;
+        if (n > limit) throw new Error("request body exceeds the limit");
+      }
+    },
+  };
+}
+
+function badRequest(
+  buf: Buffer,
+  message: string,
+  status: number = Status.badRequest,
+): Message {
+  return {
+    major: 2,
+    minor: 0,
+    code: status,
+    id: buf.length >= 8 ? buf.readInt32BE(4) : 0,
+    groups: [
+      {
+        tag: Group.operation,
+        attrs: [
+          attr.charset("attributes-charset", "utf-8"),
+          attr.language("attributes-natural-language", "en"),
+          attr.text("status-message", message),
+        ],
+      },
+    ],
+  };
+}
+
+function send(res: ServerResponse, msg: Message): void {
+  const out = encode(msg);
+  res.writeHead(200, {
+    "Content-Type": "application/ipp",
+    "Content-Length": out.length,
+  });
+  res.end(out);
+}
+
+async function serveIpp(
+  ctx: Context,
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
+  const it = req[Symbol.asyncIterator]() as AsyncIterator<Buffer>;
+  let buf = Buffer.alloc(0);
+  let msg: Message | undefined;
+  let offset = 0;
+  for (;;) {
+    const d = decode(buf);
+    if (d.kind === "ok") {
+      [msg, offset] = [d.msg, d.offset];
+      break;
+    }
+    if (d.kind === "error") {
+      ctx.log.info(`malformed IPP request: ${d.reason}`);
+      send(res, badRequest(buf, `Malformed request: ${d.reason}.`));
+      req.destroy();
+      return;
+    }
+    if (buf.length > maxHeader) {
+      send(
+        res,
+        badRequest(
+          buf,
+          "Attributes are too large.",
+          Status.requestEntityTooLarge,
+        ),
+      );
+      req.destroy();
+      return;
+    }
+    const r = await it.next();
+    if (r.done) {
+      send(res, badRequest(buf, "Truncated request."));
+      return;
+    }
+    buf = Buffer.concat([buf, r.value]);
+  }
+  const body = makeBody(buf.subarray(offset), it);
+  const ipp = msg;
+  const out = await handle(ctx, ipp, body).catch((error: unknown) => {
+    ctx.log.warn(
+      `request ${ipp.id} failed: ${(error as Error).stack ?? String(error)}`,
+    );
+    return {
+      ...badRequest(buf, "Internal error.", Status.internalError),
+      major: ipp.major,
+      minor: ipp.minor,
+    };
+  });
+  send(res, out);
+  await body.drain(ctx.maxBytes).catch(() => req.destroy());
+}
+
+async function onRequest(
+  ctx: Context,
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
+  const url = new URL(req.url ?? "/", "http://localhost");
+  if (req.method === "GET" && url.pathname === "/") {
+    res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
+    res.end(`${ctx.cfg.name}\n${ctx.cfg.uri}\n`);
+    return;
+  }
+  if (url.pathname !== path && !url.pathname.startsWith(`${path}/`)) {
+    res.writeHead(404).end();
+    return;
+  }
+  if (req.method !== "POST") {
+    res.writeHead(405, { Allow: "POST" }).end();
+    return;
+  }
+  if (
+    req.headers["content-type"]?.split(";")[0]?.trim().toLowerCase() !==
+    "application/ipp"
+  ) {
+    res.writeHead(400).end();
+    return;
+  }
+  ctx.log.debug(
+    `POST ${url.pathname} from ${req.socket.remoteAddress} (${req.headers["user-agent"] ?? "no agent"})`,
+  );
+  try {
+    await serveIpp(ctx, req, res);
+  } catch (error) {
+    ctx.log.warn(`request failed: ${(error as Error).stack ?? String(error)}`);
+    if (!res.headersSent)
+      send(
+        res,
+        badRequest(Buffer.alloc(0), "Internal error.", Status.internalError),
+      );
+    req.destroy();
+  }
+}
+
+/** Open the spool, recover stored jobs and start the IPP server. */
+export async function startPrinter(o: ServerOptions): Promise<Printer> {
+  const maxBytes = o.maxBytes ?? 100 * 1024 * 1024;
+  const spool = await Spool.open(o.spool);
+  const jobs = new Jobs(
+    spool,
+    {
+      formats: o.formats,
+      workers: 2,
+      deadlineMs: o.deadlineMs ?? 120_000,
+      openTimeoutMs: 60_000,
+      limits: { maxPages: 500, maxPageBytes: 256 * 1024 * 1024 },
+      history: 100,
+    },
+    o.log,
+  );
+  jobs.on("job:completed", (c: Completed) => {
+    o.log.info(
+      `job ${c.jobId}: ${c.pageCount} page(s) from ${c.format} -> ${c.pdfPath}`,
+    );
+  });
+  const ctxRef: { ctx?: Context } = {};
+  const server: Server = createServer((req, res) => {
+    void onRequest(ctxRef.ctx!, req, res);
+  });
+  server.on("checkContinue", (req, res) => {
+    const length = Number(req.headers["content-length"] ?? 0);
+    if (length > maxBytes + maxHeader) {
+      res.writeHead(413, { Connection: "close" }).end();
+      return;
+    }
+    res.writeContinue();
+    void onRequest(ctxRef.ctx!, req, res);
+  });
+  await new Promise<void>((ok, err) => {
+    server.once("error", err);
+    server.listen(o.port, o.host, () => {
+      server.off("error", err);
+      ok();
+    });
+  });
+  const port = (server.address() as AddressInfo).port;
+  const uri = printerUri(o, port);
+  ctxRef.ctx = {
+    cfg: {
+      name: o.name,
+      uri,
+      formats: o.formats,
+      defaultMedia: o.defaultMedia ?? mediaList[0]!,
+    },
+    jobs,
+    started: new Date(),
+    log: o.log,
+    maxBytes,
+  };
+  await jobs.recover();
+  return {
+    uri,
+    jobs,
+    spool,
+    close: () =>
+      new Promise<void>((ok) => {
+        server.close(() => ok());
+        server.closeAllConnections();
+      }),
+  };
+}
