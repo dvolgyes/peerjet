@@ -1,6 +1,6 @@
 import { type FileHandle, open } from "node:fs/promises";
 
-/** One page that shows a single image placed in a box, all lengths in PDF points. */
+/** One page that shows a single image, all lengths in PDF points. */
 export interface ImagePage {
   width: number;
   height: number;
@@ -11,7 +11,8 @@ export interface ImagePage {
   data: Buffer;
   pageWidth: number;
   pageHeight: number;
-  box: { x: number; y: number; w: number; h: number };
+  /** The `cm` matrix that maps the image unit square onto the page. */
+  matrix: readonly [number, number, number, number, number, number];
   /** Remove color from the rendered page with a luminosity-keeping blend. */
   gray?: boolean;
 }
@@ -98,7 +99,7 @@ export class PdfWriter {
         ` /BitsPerComponent ${p.bits} /Filter /${p.filter}${decode} /Length ${p.data.length} >>`,
       p.data,
     );
-    const draw = `q ${n(p.box.w)} 0 0 ${n(p.box.h)} ${n(p.box.x)} ${n(p.box.y)} cm /Im0 Do Q`;
+    const draw = `q ${p.matrix.map((v) => n(v)).join(" ")} cm /Im0 Do Q`;
     const area = `0 0 ${n(p.pageWidth)} ${n(p.pageHeight)} re f`;
     const ops = Buffer.from(
       p.gray ? `q 1 g ${area} Q ${draw} q /Gray gs 0.5 g ${area} Q` : draw,

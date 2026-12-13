@@ -440,3 +440,163 @@ void test(
     for (const c of await chroma(mono.output)) assert.ok(c <= 2, `mono ${c}`);
   },
 );
+
+/** Insert an Exif APP1 segment whose IFD0 holds only Orientation `turn`. */
+function exif(image: Buffer, turn: number, order: "II" | "MM" = "MM"): Buffer {
+  const le = order === "II";
+  const tiff = Buffer.alloc(26);
+  tiff.write(order, 0, "latin1");
+  const u16 = (v: number, o: number) =>
+    le ? tiff.writeUInt16LE(v, o) : tiff.writeUInt16BE(v, o);
+  const u32 = (v: number, o: number) =>
+    le ? tiff.writeUInt32LE(v, o) : tiff.writeUInt32BE(v, o);
+  u16(42, 2);
+  u32(8, 4);
+  u16(1, 8);
+  u16(0x0112, 10);
+  u16(3, 12);
+  u32(1, 14);
+  u16(turn, 18);
+  const body = Buffer.concat([Buffer.from("Exif\0\0", "latin1"), tiff]);
+  const head = Buffer.alloc(4);
+  head.writeUInt16BE(0xffe1, 0);
+  head.writeUInt16BE(body.length + 2, 2);
+  return Buffer.concat([image.subarray(0, 2), head, body, image.subarray(2)]);
+}
+
+async function matrix(path: string): Promise<number[]> {
+  const doc = await PDFDocument.load(await readFile(path));
+  const stream = doc.context.lookup(doc.getPage(0).node.Contents());
+  assert.ok(stream instanceof PDFRawStream);
+  const ops = Buffer.from(stream.contents).toString("latin1");
+  const m = /q (\S+) (\S+) (\S+) (\S+) (\S+) (\S+) cm \/Im0 Do/.exec(ops);
+  assert.ok(m, ops);
+  return m.slice(1).map(Number);
+}
+
+/** Convert a JPEG and return the placement matrix of its first page. */
+async function placed(input: Buffer): Promise<number[]> {
+  const r = await run(convertJpeg, input);
+  assert.equal(r.result.kind, "ok");
+  return matrix(r.output);
+}
+
+function near(actual: number[], expected: number[]) {
+  assert.equal(actual.length, expected.length);
+  actual.forEach((v, i) =>
+    assert.ok(
+      Math.abs(v - expected[i]!) < 0.01,
+      `${actual.join(" ")} != ${expected.join(" ")}`,
+    ),
+  );
+}
+
+void test("Exif orientation 6 turns a JPEG a quarter clockwise on the page", async () => {
+  const [pw, ph] = [pt(mediaList[0]!.x), pt(mediaList[0]!.y)];
+  const [w, h] = [ph / 2, ph];
+  const x = (pw - w) / 2;
+  const inputs = [exif(jpeg, 6, "II"), exif(jpeg, 6, "MM")];
+  for (const m of await Promise.all(inputs.map(placed)))
+    near(m, [0, -h, w, 0, x, h]);
+});
+
+void test("a malformed or out-of-range Exif orientation leaves a JPEG upright", async () => {
+  const [pw, ph] = [pt(mediaList[0]!.x), pt(mediaList[0]!.y)];
+  const [w, h] = [pw, pw / 2];
+  const upright = [w, 0, 0, h, 0, (ph - h) / 2];
+  const cut = exif(jpeg, 6);
+  cut.writeUInt32BE(0xffff, 2 + 4 + 6 + 4);
+  const inputs = [exif(jpeg, 9), exif(jpeg, 0), cut];
+  for (const m of await Promise.all(inputs.map(placed))) near(m, upright);
+});
+
+/** Where displayed point (c, r) of an Exif-oriented image lies in the stored image, as CIPA DC-008 defines Orientation. */
+const stored: Record<number, (c: number, r: number) => [number, number]> = {
+  1: (c, r) => [c, r],
+  2: (c, r) => [1 - c, r],
+  3: (c, r) => [1 - c, 1 - r],
+  4: (c, r) => [c, 1 - r],
+  5: (c, r) => [r, c],
+  6: (c, r) => [r, 1 - c],
+  7: (c, r) => [1 - r, 1 - c],
+  8: (c, r) => [1 - r, c],
+};
+
+/** Render page 1 and return its size and an RGB lookup. */
+async function render(path: string) {
+  const prefix = `${path}-r`;
+  execFileSync("pdftoppm", ["-r", "36", "-singlefile", path, prefix]);
+  const ppm = await readFile(`${prefix}.ppm`);
+  const m = /^P6\s+(\d+)\s+(\d+)\s+255\s/.exec(ppm.toString("latin1", 0, 32));
+  assert.ok(m);
+  const [w, h] = [Number(m[1]), Number(m[2])];
+  const at = (x: number, y: number) => {
+    const i = m[0].length + 3 * (y * w + x);
+    return [ppm[i]!, ppm[i + 1]!, ppm[i + 2]!] as const;
+  };
+  return { w, h, at };
+}
+
+void test(
+  "every Exif orientation shows the image as the camera saw it",
+  { skip: !poppler },
+  async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([200, 100]);
+    page.drawRectangle({
+      x: 0,
+      y: 0,
+      width: 200,
+      height: 100,
+      color: rgb(0, 0, 1),
+    });
+    page.drawRectangle({
+      x: 0,
+      y: 75,
+      width: 100,
+      height: 25,
+      color: rgb(1, 0, 0),
+    });
+    const src = join(dir, "marked.pdf");
+    await writeFile(src, await doc.save());
+    execFileSync("pdftoppm", [
+      "-r",
+      "36",
+      "-jpeg",
+      "-singlefile",
+      src,
+      join(dir, "marked"),
+    ]);
+    const marked = await readFile(join(dir, "marked.jpg"));
+    const turns = [1, 2, 3, 4, 5, 6, 7, 8];
+    const views = await Promise.all(
+      turns.map(async (turn) =>
+        render((await run(convertJpeg, exif(marked, turn))).output),
+      ),
+    );
+    for (const [i, img] of views.entries()) {
+      const turn = turns[i]!;
+      let [x0, y0, x1, y1] = [img.w, img.h, 0, 0];
+      for (let y = 0; y < img.h; y++)
+        for (let x = 0; x < img.w; x++)
+          if (Math.min(...img.at(x, y)) < 200) {
+            [x0, y0] = [Math.min(x0, x), Math.min(y0, y)];
+            [x1, y1] = [Math.max(x1, x), Math.max(y1, y)];
+          }
+      assert.equal(x1 - x0 < y1 - y0, turn >= 5, `turn ${turn} aspect`);
+      for (const c of [0.1, 0.4, 0.6, 0.9])
+        for (const rr of [0.1, 0.4, 0.6, 0.9]) {
+          const [u, v] = stored[turn]!(c, rr);
+          const [red] = img.at(
+            Math.round(x0 + c * (x1 - x0)),
+            Math.round(y0 + rr * (y1 - y0)),
+          );
+          assert.equal(
+            red > 128,
+            u < 0.5 && v < 0.25,
+            `turn ${turn} at ${c},${rr}`,
+          );
+        }
+    }
+  },
+);

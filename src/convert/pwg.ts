@@ -216,7 +216,7 @@ async function addPage(
     data,
     pageWidth: pw,
     pageHeight: ph,
-    box: { x: 0, y: 0, w: pw, h: ph },
+    matrix: [pw, 0, 0, ph, 0, 0],
     ...(p.decode && !convert ? { decode: p.decode } : {}),
   });
 }
