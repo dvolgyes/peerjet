@@ -220,7 +220,25 @@ Each ends with `pre-commit run --all` and one commit per repository; nothing is 
 05. **Sessions** (`src/link`): station and sender over the pfs room, with the station key and code of ADR 0002 (pfs
     room: an identity option and the verified `userId` on each join). Check: Node e2e through the pfs relay hub with 1
     station and 3 senders in parallel, byte-equal files, every result delivered, a ninth sender gets `busy`; a peer with
-    another key that announces `role: station` gets no `hello` and no file, and the station warns.
+    another key that announces `role: station` gets no `hello` and no file, and the station warns. Result (done):
+    `core/code.ts` derives the code and the words from the user ID (ADR 0002, corrected to the 1662-word pfs list and
+    about 85.6 bits). `link/station.ts` greets each peer, holds the room while it has peers, receives each accepted file
+    into memory with the pfs transfer and its digest chain, and reports a broken transfer as `failed` (`Station.failed`;
+    `arrived` now returns the held item). `link/sender.ts` treats only the peer whose verified user ID gives the address
+    as the station, sends nothing to other peers, offers one file at a time, and offers its unfinished files again after
+    a reconnect. Checks: `link/link.test.ts` in `npm test` runs each peer in its own process (`link/peer.fixture.ts`), 8
+    to 42 s; 24 of 24 runs passed with 6 runs in parallel; 4 deliberate faults in the built sessions each made it fail.
+    Deviation: the busy check uses a limit of 2 senders and a third sender, not 9 senders. Finding: several WebRTC peers
+    in one Node process stall each other under load. With webrtc-node, four peers that connect at the same time in one
+    process get Trystero handshake timeouts after 10 s, and a live link drops and reconnects; with 6 such runs in
+    parallel, the connection setup between the sender and the station hung in both Trystero peers (both "answering") and
+    two sender rejoins did not clear it, so about 1 in 6 to 12 runs failed. werift in one process also failed (1 of 6
+    runs) and left a process that did not exit. One process per peer under the same load formed the full mesh in 18 of
+    18 runs with no drop (joins took 3 to 10 s). The sessions get no join event for a hung setup, so they cannot repair
+    it; a station or sender in a browser or a CLI is one peer per process. Dependencies: peerjet uses `peer-file-send`
+    as `file:../peer-file-send`, and the e2e test imports the relay hub from the sibling checkout
+    (`../peer-file-send/dist/tests/relay-hub`); CI needs a pfs release and a hub it can reach. Moved to increment 6: the
+    station page needs `defaults` and `mediaList` for conversion, and `ipp/printer.ts` imports `node:crypto`.
 06. **Web pages** (Folio design, DM Sans self-hosted with its licence). Check: Playwright in Chromium and Firefox with
     one station page and two sender pages; `print()` replaced by a recorder; kept-code URL with the key field; a CSP
     violation or console error fails the test.

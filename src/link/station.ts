@@ -1,0 +1,180 @@
+import { chain, sha256 } from "peer-file-send/core/digest.js";
+import { flow, type Received, receive } from "peer-file-send/core/transfer.js";
+import { type Identity, join, type Room } from "peer-file-send/p2p/room.js";
+import { type Line, wire } from "peer-file-send/p2p/wire.js";
+import { type Address, address, type Form, room } from "../core/code.js";
+import {
+  type Control,
+  control,
+  limits as sizes,
+  type Offer,
+  type Outcome,
+  version,
+} from "../core/protocol.js";
+import {
+  type Item,
+  type Limits,
+  type Send,
+  Station as Queue,
+} from "../core/queue.js";
+import { app, limit, type Net } from "./net.js";
+
+interface Events {
+  /** A file arrived whole and waits for the operator's decision. */
+  readonly held: (item: Item, data: Uint8Array) => void;
+  /** A condition that the operator should see; the station stays open. */
+  readonly warn: (text: string) => void;
+}
+
+export interface Options extends Net {
+  /** The station key: its user ID gives the station address (ADR 0002). */
+  readonly identity: Identity;
+  readonly form: Form;
+  readonly name?: string;
+  readonly limits: Limits;
+  readonly events: Events;
+}
+
+export interface Station {
+  readonly address: Address;
+  /** Ends a held file with the operator's decision; the result goes to its sender. */
+  readonly decide: (
+    token: string,
+    file: number,
+    outcome: Outcome,
+    reason?: string,
+  ) => void;
+  readonly leave: () => Promise<void>;
+}
+
+/** The warning when a peer claims the station role: senders check the key, so it gets no files. */
+export const impostor =
+  "Another device in this room says that it is the station. Senders check the station key and send nothing to it.";
+
+/**
+ * Opens a print station: it greets every peer, takes senders as the queue allows, receives each accepted file into
+ * memory with the peer-file-send transfer, and reports it when it is whole.
+ */
+export async function open(o: Options): Promise<Station> {
+  const queue = new Queue(o.limits);
+  const at = await address(o.identity.userId, o.form);
+  const peers = new Set<string>();
+  const lines = new Map<string, Line>();
+  let current: Room<Control> | undefined;
+  const post = (sends: readonly Send[]) => {
+    for (const { to, message } of sends) current?.post(message, to);
+  };
+
+  const line = (peer: string): Line | undefined => {
+    const old = lines.get(peer);
+    if (old !== undefined) return old;
+    const link = current?.link(peer);
+    if (link === undefined) return undefined;
+    const made = wire(link.connection, flow);
+    lines.set(peer, made);
+    return made;
+  };
+
+  const drop = (peer: string) => {
+    lines.get(peer)?.end();
+    lines.delete(peer);
+  };
+
+  const settle = (
+    peer: string,
+    offer: Offer,
+    data: Uint8Array,
+    got: Received,
+  ) => {
+    if (got.type === "done" && got.complete) {
+      const item = queue.arrived(peer, offer.file);
+      if (item !== undefined) o.events.held(item, data);
+      return;
+    }
+    if (got.type !== "done") drop(peer);
+    post(
+      queue.failed(
+        peer,
+        offer.file,
+        got.type === "failed"
+          ? got.reason.slice(0, sizes.reason)
+          : "The file did not arrive whole",
+      ),
+    );
+  };
+
+  const take = (peer: string, offer: Offer): Send[] => {
+    const l = line(peer);
+    if (l === undefined)
+      return queue.failed(peer, offer.file, "The sender left");
+    const data = new Uint8Array(offer.bytes);
+    let stored = 0;
+    const sink = {
+      write: (part: Uint8Array) => {
+        if (stored + part.length > data.length)
+          return Promise.resolve({ error: "more bytes than offered" });
+        data.set(part, stored);
+        stored += part.length;
+        return Promise.resolve(undefined);
+      },
+    };
+    void receive(l, { sink, bytes: offer.bytes, chain: chain(sha256) }).then(
+      (got) => settle(peer, offer, data, got),
+    );
+    return [];
+  };
+
+  current = await join<Control>({
+    id: await room(at),
+    app,
+    relays: o.relays,
+    stun: o.stun,
+    ...(o.polyfill ? { polyfill: o.polyfill } : {}),
+    limit,
+    identity: o.identity,
+    events: {
+      join: (peer) => {
+        peers.add(peer);
+        current?.hold();
+        const hello: Control = {
+          type: "hello",
+          version,
+          role: "station",
+          ...(o.name === undefined ? {} : { name: o.name }),
+        };
+        current?.post(hello, peer);
+      },
+      leave: (peer) => {
+        peers.delete(peer);
+        queue.leave(peer);
+        drop(peer);
+        if (peers.size === 0) current?.release();
+      },
+      message: (peer, data) => {
+        const m = control(data);
+        if (m === undefined) return;
+        if (m.type === "hello" && m.role === "station") {
+          o.events.warn(impostor);
+          return;
+        }
+        const sends = queue.receive(peer, m);
+        const taken =
+          m.type === "offer" && sends.some((s) => s.message.type === "accept")
+            ? take(peer, m)
+            : [];
+        post(taken.length > 0 ? taken : sends);
+      },
+      problem: (text) => o.events.warn(text),
+    },
+  });
+
+  return {
+    address: at,
+    decide: (token, file, outcome, reason) =>
+      post(queue.decide(token, file, outcome, reason)),
+    leave: async () => {
+      for (const peer of lines.keys()) drop(peer);
+      await current?.leave();
+    },
+  };
+}

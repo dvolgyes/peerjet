@@ -91,14 +91,25 @@ export class Station {
     }
   }
 
-  /** Marks a file as fully received from the peer that sends it. */
-  arrived(peer: string, file: number): void {
+  /** Marks a file as fully received from the peer that sends it, and returns it if it now waits for the operator. */
+  arrived(peer: string, file: number): Item | undefined {
     const token = this.#peers.get(peer);
-    if (token === undefined) return;
+    if (token === undefined) return undefined;
     const files = this.#sender(token).files;
     const entry = files.get(file);
-    if (entry?.state === "receiving")
-      files.set(file, { state: "held", item: entry.item });
+    if (entry?.state !== "receiving") return undefined;
+    files.set(file, { state: "held", item: entry.item });
+    return entry.item;
+  }
+
+  /** Ends a file whose transfer broke with a failed result; a file that arrived or has a result stays as it is. */
+  failed(peer: string, file: number, reason: string): Send[] {
+    const token = this.#peers.get(peer);
+    if (token === undefined) return [];
+    const entry = this.#sender(token).files.get(file);
+    return entry?.state === "receiving"
+      ? this.decide(token, file, "failed", reason)
+      : [];
   }
 
   /** Ends a file with the operator's decision, once; the result goes to its sender if it is connected. */

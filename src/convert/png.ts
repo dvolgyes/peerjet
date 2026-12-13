@@ -107,12 +107,16 @@ function header(b: Uint8Array): Header | string {
  *
  * The decoder inflates without a bound, so this check stops a small file that expands to a huge one first.
  */
+function plain(part: Uint8Array): part is Uint8Array<ArrayBuffer> {
+  return part.buffer instanceof ArrayBuffer;
+}
+
 /* oxlint-disable no-await-in-loop */
 async function bounded(
   parts: readonly Uint8Array[],
   cap: number,
 ): Promise<boolean> {
-  const reader = new Blob([...parts])
+  const reader = new Blob(parts.map((p) => (plain(p) ? p : p.slice())))
     .stream()
     .pipeThrough(new DecompressionStream("deflate"))
     .getReader();

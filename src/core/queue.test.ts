@@ -245,3 +245,38 @@ void test("messages that a station does not take are ignored", () => {
   }
   assert.equal(s.waiting().length, 1);
 });
+
+void test("arrival gives the held item once, and only for a file in transfer", () => {
+  const s = station();
+  s.receive("p1", hello(ta, "Ann"));
+  s.receive("p1", offer(1));
+  const item = s.arrived("p1", 1);
+  assert.deepEqual(item, s.waiting()[0]);
+  assert.equal(item?.file, 1);
+  assert.equal(s.arrived("p1", 1), undefined);
+  assert.equal(s.arrived("p1", 2), undefined);
+  assert.equal(s.arrived("p9", 1), undefined);
+});
+
+void test("a broken transfer ends its file as failed and frees its bytes; a held file is not touched", () => {
+  const s = station({ held: 100 });
+  s.receive("p1", hello(ta));
+  s.receive("p1", offer(1, 100));
+  const failed = {
+    type: "result",
+    file: 1,
+    outcome: "failed",
+    reason: "broken",
+  } as const;
+  assert.deepEqual(s.failed("p1", 1, "broken"), reply("p1", failed));
+  assert.deepEqual(s.failed("p1", 1, "broken"), []);
+  assert.deepEqual(s.receive("p1", offer(1, 100)), reply("p1", failed));
+  s.receive("p1", offer(2, 100));
+  s.arrived("p1", 2);
+  assert.deepEqual(s.failed("p1", 2, "late"), []);
+  assert.deepEqual(
+    s.receive("p1", offer(2, 100)),
+    reply("p1", { type: "held", file: 2 }),
+  );
+  assert.deepEqual(s.failed("p9", 2, "unknown"), []);
+});

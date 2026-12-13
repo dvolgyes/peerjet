@@ -30,8 +30,10 @@ field that takes the key is enough.
 - The station key is the station's Trystero user identity. A new station makes one with `createUserIdentity`. The key is
   moved only as the `exportUserIdentity` string and read only with `importUserIdentity`.
 - The station code is the first 64 or 128 bits of SHA-256 over `peerjet station code v1:` and the `userId`, in the pfs
-  Crockford form. The word form encodes the first 88 bits of the same digest as 8 BIP39 words. The room ID and the
-  Trystero password come from the code as in pfs (`roomName`, or `fromPhrase` for words).
+  Crockford form. The word form is the first 8 base-1662 digits, least significant first, of the first 128 bits of the
+  same digest, as words of the pfs list (the 1662 BIP39 words that pfs keeps): about 85.6 bits. The room ID and the
+  Trystero password come from the code as in pfs (`roomName`, or `fromPhrase` for words). Correction (increment 5): this
+  ADR first said 88 bits and 8 BIP39 words; the pfs list has 1662 words, not 2048.
 - A sender treats only a peer whose verified `userId` gives the sender's code as the station. The sender sends nothing
   to any other peer: no `hello`, no token and no file. If two peers give the code, the sender stops and says why.
 - The station warns its operator when another peer announces the station role.
@@ -45,8 +47,8 @@ field that takes the key is enough.
 ## Consequences
 
 - A sender who knows the code cannot pose as the station without breaking the code: for a 64-bit code, a matching key
-  costs about 2^64 key generations; for 88-bit words, 2^88; for a 128-bit code, 2^128. The plan recommends 128 bits or
-  words for a kept code.
+  costs about 2^64 key generations; for the words, about 2^85.6; for a 128-bit code, 2^128. The plan recommends 128 bits
+  or words for a kept code.
 - Anyone with the key is the station. The key is a secret of the operator, and the code is not.
 - The key-to-code derivation is our own cryptographic code, small but security-relevant. It needs specialist review
   before a release, as do the code sizes. The handshake and the key format are Trystero's.

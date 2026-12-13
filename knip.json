@@ -1,5 +1,5 @@
 {
-  "entry": ["src/**/*.test.ts"],
+  "entry": ["src/**/*.test.ts", "src/**/*.fixture.ts"],
   "project": ["src/**/*.ts"],
   "ignoreBinaries": ["pdftoppm"]
 }
