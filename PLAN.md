@@ -123,6 +123,13 @@ failed → aborted). The spool sink stays as `--spool DIR` for local use and tes
   open the blob in a new tab with the browser PDF viewer, and the operator prints there. Check: Chromium through Chrome
   automation, Firefox by the owner by hand (the dialog is not testable headless).
 
+  Result (2026-12-13): a test page with the pfs CSP plus `frame-src blob:` fetched a PDF as bytes and made a `blob:`
+  URL. Chrome 159 loaded the PDF in all frames with no CSP violation. The owner clicked each variant: an off-screen
+  iframe, a `display:none` iframe and a visible iframe, each with `print()`, and a new tab. Each variant showed the PDF
+  page in the print preview. Verdict: the prediction holds; the decision is in
+  [ADR 0001](docs/adr/0001-browser-print-path.md). The test did not record which browsers the owner used, or whether
+  `afterprint` fired; increment 6 checks Firefox again with the real page.
+
 - **S2, many senders in one room (decides the session shape).** Prediction: with the pfs relay hub, one station and 4
   werift senders each get their own connection and data channel id 2 to the station, and transfer in parallel. Trystero
   rooms are a full mesh, so senders also connect to each other; measure the connection count and confirm that a sender
