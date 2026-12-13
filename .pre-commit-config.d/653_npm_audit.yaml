@@ -1,0 +1,13 @@
+---
+ci:
+  skip: [npm-audit]
+
+repos:
+  - repo: local
+    hooks:
+      - id: npm-audit
+        name: npm audit (package-lock.json)
+        entry: npm audit --package-lock-only
+        language: system
+        files: ^package(-lock)?\.json$
+        pass_filenames: false

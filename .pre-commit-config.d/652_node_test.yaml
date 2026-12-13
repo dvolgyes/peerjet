@@ -1,0 +1,13 @@
+---
+ci:
+  skip: [node-test]
+
+repos:
+  - repo: local
+    hooks:
+      - id: node-test
+        name: node --test (compiled tests)
+        entry: npm test
+        language: system
+        files: (^|/)(package(-lock)?\.json|tsconfig\.json|.*\.(ts|mts|cts))$
+        pass_filenames: false

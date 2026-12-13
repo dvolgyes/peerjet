@@ -1,0 +1,13 @@
+---
+ci:
+  skip: [oxlint-type-aware]
+
+repos:
+  - repo: local
+    hooks:
+      - id: oxlint-type-aware
+        name: oxlint (type-aware, project version)
+        entry: npm run --silent lint
+        language: system
+        files: (^|/)(package(-lock)?\.json|tsconfig\.json|\.oxlintrc\.json|knip\.json|.*\.(ts|mts|cts|js|mjs|cjs))$
+        pass_filenames: false

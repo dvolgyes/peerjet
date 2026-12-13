@@ -1,0 +1,40 @@
+{
+  "name": "peerjet",
+  "version": "0.1.0",
+  "description": "peerjet",
+  "license": "BSD-3-Clause",
+  "author": "David Völgyes",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dvolgyes/peerjet.git"
+  },
+  "type": "module",
+  "bin": {
+    "peerjet": "dist/bin.js"
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.test.*"
+  ],
+  "engines": {
+    "node": ">=22.14"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint --type-aware --deny-warnings",
+    "knip": "knip",
+    "test": "npm run build && node --test 'dist/**/*.test.js'",
+    "coverage": "npm run build && node --test --experimental-test-coverage --test-coverage-include='dist/**' --test-coverage-exclude='dist/**/*.test.js' 'dist/**/*.test.js'"
+  },
+  "dependencies": {
+    "commander": "^15.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "knip": "^6.55.0",
+    "oxlint": "^1.97.0",
+    "oxlint-tsgolint": "^7.0.2009",
+    "typescript": "^7.0.2"
+  }
+}

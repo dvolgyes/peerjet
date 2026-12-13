@@ -1,0 +1,107 @@
+---
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  build:
+    name: Build and check the package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: 24
+      - name: Check that the tag names the package version, in MAJOR.MINOR.PATCH digits
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(npm pkg get version | tr -d '"')
+          if ! [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::the version $version is not MAJOR.MINOR.PATCH in digits"
+            exit 1
+          fi
+          if [ "${TAG#v}" != "$version" ]; then
+            echo "::error::the tag $TAG is not v$version of package.json"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Install the locked dependencies
+        run: npm ci
+      - name: Build the package tarball
+        run: |
+          npm run build
+          mkdir pkg
+          npm pack --pack-destination pkg
+      - name: Check that the installed package reports the version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          npm install --global --prefix "$RUNNER_TEMP/prefix" ./pkg/*.tgz
+          "$RUNNER_TEMP/prefix/bin/peerjet" --version | grep -Fx "$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: pkg
+          path: pkg/
+          if-no-files-found: error
+
+  github:
+    name: Create the GitHub release
+    needs: [ci, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: pkg
+          path: pkg/
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" pkg/* --repo "$GITHUB_REPOSITORY" \
+            --title "$TAG" --generate-notes --verify-tag
+
+  npm:
+    name: Publish to npm
+    needs: github
+    if: vars.NPM_PUBLISH == 'true'
+    runs-on: ubuntu-24.04
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/peerjet
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: pkg
+          path: pkg/
+      - name: Publish with trusted publishing, which needs npm 11.5.1 or later
+        run: |
+          npm --version
+          npm publish ./pkg/*.tgz --access public

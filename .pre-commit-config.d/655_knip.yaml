@@ -1,0 +1,13 @@
+---
+ci:
+  skip: [knip]
+
+repos:
+  - repo: local
+    hooks:
+      - id: knip
+        name: knip (unused files, exports, and dependencies)
+        entry: npm run --silent knip
+        language: system
+        files: (^|/)(package(-lock)?\.json|tsconfig\.json|\.oxlintrc\.json|knip\.json|.*\.(ts|mts|cts|js|mjs|cjs))$
+        pass_filenames: false

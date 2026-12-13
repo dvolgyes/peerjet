@@ -1,0 +1,13 @@
+---
+ci:
+  skip: [tsc]
+
+repos:
+  - repo: local
+    hooks:
+      - id: tsc
+        name: tsc (type check)
+        entry: npx --no-install tsc --noEmit
+        language: system
+        files: (^|/)(package(-lock)?\.json|tsconfig\.json|.*\.(ts|mts|cts))$
+        pass_filenames: false
