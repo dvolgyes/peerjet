@@ -28,6 +28,8 @@ This document is the reference plan for all stages; update it when a decision ch
 | 10 | Design | Folio (`folio/Folio.md`, `Folio.png`, `Folio.html`); page mechanics (CSP, import map, scanner, help) from pfs. |
 | 11 | Code lifetime | Ephemeral by default. An opt-in long-term mode keeps the code in the station page URL, so a bookmark keeps the station. |
 | 12 | Where the kept code goes | URL fragment `#station=CODE` (never sent to the server). Sender links keep the plain pfs form `#CODE`. |
+| 15 | Fake stations | The station code is derived from the station key (ADR 0002); a sender talks only to the peer whose verified Trystero `userId` gives its code. |
+| 16 | Where a kept key lives | In the operator's password manager: the page has a password field for the key; the CLI reads a key file. No recovery words. |
 
 Earlier open questions 6 (`orientation-requested` for PDF/PWG) and 7 (TLA+ timing) stay open; 7 is placed in the release
 increment below.
@@ -62,7 +64,7 @@ src/link/     station.ts sender.ts   runtime-neutral sessions over the pfs room 
 src/web/      index.html main.ts station.ts sender.ts print.ts style.css fonts/   (Folio design)
 src/cli/      cli.ts (subcommands `station`, `ipp`)   lp.ts (CUPS lp/lpstat)
 src/ipp/ server.ts jobs.ts spool.ts dnssd.ts   existing IPP printer; new sink "send to station"
-docs/adr/     ADRs, written in the increment that makes the decision (station protocol, kept station code, print path)
+docs/adr/     ADRs, written in the increment that makes the decision (0001 print path, 0002 station key and code)
 PLAN.md
 ```
 
@@ -70,7 +72,8 @@ PLAN.md
 on the pfs control action (JSON, 8 KiB limit, validator before use):
 
 - `hello {version, role: station|sender, name?, token?}`: the station sends its display name; a sender sends a random
-  128-bit `token` that stays the same across its reconnects.
+  128-bit `token` that stays the same across its reconnects. A sender greets only the peer whose verified `userId` gives
+  its code (ADR 0002), so no other peer gets its token or its files.
 - `offer {file, name, bytes, type, transfer}`: sender to station, one per file; `file` is a sender-local number; `type`
   is `pdf`, `jpeg` or `png`.
 - `accept {file}` / `refuse {file, reason}`: the station accepts within its limits (decision 9) and refuses with a
@@ -90,10 +93,13 @@ automatically").
 
 **Web station (Folio stages Connect, Select, Review, Confirm, Results).**
 
-- Connect: station name, QR, toggle "8 words" or "128-bit code" (two different credentials, not equal entropy), Copy
+- Connect: station name, QR, toggle "8 words" or "128-bit code" (both derived from the station key, ADR 0002), Copy
   code, state "Listening".
-- Long-term mode: a "Keep this code" switch rewrites the address to `#station=CODE` with `history.replaceState`; without
-  it the fragment is removed after reading, as in pfs. A "New code" action replaces a kept code.
+- Long-term mode: a "Keep this code" switch rewrites the address to `#station=CODE` with `history.replaceState` and
+  shows the station key in a password field, so a password manager saves it; on a later load the page asks for the key
+  and uses it only if it gives the code. Without the switch the fragment is removed after reading, as in pfs. A "New
+  code" action makes a new key.
+- A warning when another peer announces the station role.
 - Queue: per file the name (bold), sender name marked "not verified", size, pages, and a preview.
 - Print: the click opens the browser print dialog for the converted PDF. After the dialog closes the operator chooses
   Printed, Retry or Decline; the result goes to the sender.
@@ -105,11 +111,11 @@ automatically").
 preferred; JPEG and PNG accepted), Send (count), per-file state (sending, waiting for the operator, Printed, Declined,
 Failed), stays connected until every file has a result, "Send more" reconnects to the same station.
 
-**CLI station (later).** `peerjet station [--code CODE | --words "..."] [--printer NAME] [--list-printers] [limits]`.
-Prints the code, the words and a terminal QR (pfs `qr.terminal`); the same `--code` recreates the station in a later
-run. Each accepted file goes to `lp -d PRINTER -- FILE` through `spawn` without a shell; `--printer` must be a name from
-`lpstat -e`, the default is the system default printer. No popup, so each job is logged to stderr and the limits also
-apply per minute.
+**CLI station (later).** `peerjet station [--key FILE] [--new-key FILE] [--printer NAME] [--list-printers] [limits]`.
+Prints the code, the words and a terminal QR (pfs `qr.terminal`); the same `--key` file recreates the station in a later
+run (ADR 0002; refused if other users can read it; never a key in an argument). Each accepted file goes to
+`lp -d PRINTER -- FILE` through `spawn` without a shell; `--printer` must be a name from `lpstat -e`, the default is the
+system default printer. No popup, so each job is logged to stderr and the limits also apply per minute.
 
 **IPP bridge (later).** The existing IPP server with a second sink: `peerjet ipp --station CODE` offers each converted
 job PDF to the station as a sender; the IPP job state follows the result (printed → completed, declined → canceled,
@@ -161,12 +167,14 @@ failed → aborted). The spool sink stays as `--spool DIR` for local use and tes
 | Code holder → printer | Unwanted prints (CLI prints with no popup) | Code secrecy as pfs ADR 0002; per-file and per-minute limits; stderr job log | Offers over each limit are refused |
 | Sender → station | Hostile or huge PDF/image | Size, page and held-byte limits before and during receive; pdf-lib checks; conversion off the UI thread | Oversized offer, extra bytes, 501-page PDF, malformed PDF |
 | Sender → station | Replay or double print after reconnect | `(token, file)` record | Re-offer after reconnect gets the old result, no second print |
+| Sender → sender | A sender poses as the station and receives other senders' files | Key-bound code (ADR 0002): a sender talks only to the peer whose verified `userId` gives its code; station warns on a second station claim | A peer with another key that announces `role: station` gets no `hello`, token or file |
 | Sender → sender | IP exposure and messages in the full mesh | Senders ignore non-station peers; stated limit | A sender's message to another sender has no effect |
+| Station key | Key theft from the page, the address, the process list or a file | Key only in memory, a password field or a file of mode 0600; never in the address or an argument | Kept-mode address holds only the code; a group-readable key file is refused |
 | Peer → UI / terminal | Markup or escapes in names | `textContent` only; pfs `text.ts` | Names with HTML and ANSI escapes |
 | Kept code | Bookmark or synced history leaks the code | Opt-in only, fragment only, "New code" rotates | Without the switch the fragment is gone after load |
 | CLI → OS | Command injection through printer or file name | `spawn` with an argument array, `--`, printer name from `lpstat` | Printer name `x;rm`, file name `-o foo` |
 | IPP bridge | Remote use of the local printer | Binds `127.0.0.1` by default (as now) | — |
-| Crypto | ID lengths, derivations, a long-lived code | pfs ADR 0002 unchanged except `appId` and the kept-code lifetime | Open for specialist review; a release needs your decision, as in pfs |
+| Crypto | ID lengths, derivations, a long-lived code, the key-to-code derivation | pfs ADR 0002 unchanged except `appId` and the kept-code lifetime; ADR 0002 code derivation over Trystero's verified `userId` | Open for specialist review; a release needs your decision, as in pfs |
 
 ## Increments
 
@@ -190,14 +198,16 @@ Each ends with `pre-commit run --all` and one commit per repository; nothing is 
     cancel, refuse, `busy`, reconnect without double print.
 04. **Bytes-based conversion:** `pdf/writer.ts` and `convert/*` take and return bytes; no `node:` import in them; PNG
     via pdf-lib. Check: the existing 80 tests pass; a browser test converts a JPEG and a PNG.
-05. **Sessions** (`src/link`): station and sender over the pfs room. Check: Node e2e through the pfs relay hub with 1
-    station and 3 senders in parallel, byte-equal files, every result delivered, a ninth sender gets `busy`.
+05. **Sessions** (`src/link`): station and sender over the pfs room, with the station key and code of ADR 0002 (pfs
+    room: an identity option and the verified `userId` on each join). Check: Node e2e through the pfs relay hub with 1
+    station and 3 senders in parallel, byte-equal files, every result delivered, a ninth sender gets `busy`; a peer with
+    another key that announces `role: station` gets no `hello` and no file, and the station warns.
 06. **Web pages** (Folio design, DM Sans self-hosted with its licence). Check: Playwright in Chromium and Firefox with
-    one station page and two sender pages; `print()` replaced by a recorder; kept-code URL; a CSP violation or console
-    error fails the test.
+    one station page and two sender pages; `print()` replaced by a recorder; kept-code URL with the key field; a CSP
+    violation or console error fails the test.
 07. **Pages deployment** workflow (pinned actions), when you ask to push.
-08. **CLI station** (later): terminal QR, `--code`, `lp`, `--printer`, `--list-printers`. Check: e2e with a fake `lp` on
-    `PATH`, then one real print to a CUPS queue that points at the peerjet IPP spool.
+08. **CLI station** (later): terminal QR, `--key` and `--new-key`, `lp`, `--printer`, `--list-printers`. Check: e2e with
+    a fake `lp` on `PATH`, then one real print to a CUPS queue that points at the peerjet IPP spool.
 09. **IPP bridge** (later): `peerjet ipp --station CODE`. Check: `ipptool` print-job → CLI station → fake `lp`; the IPP
     job state follows the result.
 10. **Release preparation:** README with limits and accepted risks, TLA+ model of the station queue (many senders,
