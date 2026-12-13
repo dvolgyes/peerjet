@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 
 import {
+  degrees,
   PDFArray,
   PDFDict,
   PDFDocument,
@@ -55,21 +56,51 @@ async function run(
   return { result, output };
 }
 
-async function sizes(path: string): Promise<number[]> {
+const ident = PDFName.of("Ident");
+
+/** Return the Ident entry of each output page, or the width of its first image for a raster page. */
+async function ids(path: string): Promise<number[]> {
   const doc = await PDFDocument.load(await readFile(path));
-  return doc.getPages().map((p) => p.getWidth());
+  return doc.getPages().map((p) => {
+    const id = p.node.get(ident);
+    if (id instanceof PDFNumber) return id.asNumber();
+    const xo = p.node.Resources()?.lookup(PDFName.of("XObject"), PDFDict);
+    const image = xo?.lookup(xo.keys()[0]!);
+    assert.ok(image instanceof PDFRawStream);
+    return image.dict.lookup(PDFName.of("Width"), PDFNumber).asNumber();
+  });
 }
 
+/** A PDF of pages `w` points wide, each marked with `w` as its Ident. */
 async function source(widths: number[]): Promise<Buffer> {
   const doc = await PDFDocument.create();
-  for (const w of widths) doc.addPage([w, 300]);
+  for (const w of widths)
+    doc.addPage([w, 300]).node.set(ident, PDFNumber.of(w));
   return Buffer.from(await doc.save());
 }
 
-void test("PDF copies repeat the document collated; one copy stays byte-identical", async () => {
+/**
+ * Return how each page sits on the media: the scale, the offset and the clipped source box [x, y, w, h].
+ *
+ * A page that keeps its own size has no placement.
+ */
+async function frames(path: string): Promise<(number[] | undefined)[]> {
+  const doc = await PDFDocument.load(await readFile(path));
+  return doc.getPages().map((p) => {
+    const c = p.node.Contents();
+    const first = c instanceof PDFArray ? doc.context.lookup(c.get(0)) : c;
+    if (!(first instanceof PDFRawStream)) return undefined;
+    const ops = Buffer.from(first.contents).toString("latin1");
+    const m =
+      /^q (\S+) 0 0 \S+ (\S+) (\S+) cm (\S+) (\S+) (\S+) (\S+) re W n/.exec(
+        ops,
+      );
+    return m?.slice(1).map(Number);
+  });
+}
+
+void test("PDF copies repeat the document collated", async () => {
   const pdf = await source([100, 200, 300]);
-  const one = await run(convertPdf, pdf);
-  assert.deepEqual(await readFile(one.output), pdf);
   const three = await run(convertPdf, pdf, { copies: 3 });
   assert.deepEqual(three.result, {
     kind: "ok",
@@ -78,7 +109,7 @@ void test("PDF copies repeat the document collated; one copy stays byte-identica
     format: "application/pdf",
   });
   assert.deepEqual(
-    await sizes(three.output),
+    await ids(three.output),
     [100, 200, 300, 100, 200, 300, 100, 200, 300],
   );
 });
@@ -105,7 +136,8 @@ void test("PDF copies keep attributes inherited from an inner page tree node", a
   const two = await run(convertPdf, Buffer.from(await doc.save()), {
     copies: 2,
   });
-  assert.deepEqual(await sizes(two.output), [100, 200, 100, 200]);
+  const widths = (await frames(two.output)).map((f) => f?.[5]);
+  assert.deepEqual(widths, [100, 200, 100, 200]);
 });
 
 void test("output beyond the page limit is a job error", async () => {
@@ -150,7 +182,7 @@ void test("raster copies repeat the pages collated and share the images", async 
     sheets: 4,
     format: "image/pwg-raster",
   });
-  assert.deepEqual(await sizes(two.output), [100, 200, 100, 200]);
+  assert.deepEqual(await ids(two.output), [100, 200, 100, 200]);
   const growth =
     (await readFile(two.output)).length - (await readFile(one.output)).length;
   assert.ok(growth < 400, `two copies added ${growth} bytes`);
@@ -206,7 +238,8 @@ void test("an encrypted PDF is written once, unchanged, with a note about copies
 
 void test("page-ranges print only the selected pages and drop the others from the file", async () => {
   const doc = await PDFDocument.create();
-  for (const w of [100, 200, 300, 400]) doc.addPage([w, 300]);
+  for (const w of [100, 200, 300, 400])
+    doc.addPage([w, 300]).node.set(ident, PDFNumber.of(w));
   doc
     .getPage(1)
     .node.set(
@@ -221,30 +254,27 @@ void test("page-ranges print only the selected pages and drop the others from th
     ],
   });
   assert.equal(r.result.kind === "ok" && r.result.pages, 6);
-  assert.deepEqual(await sizes(r.output), [100, 300, 400, 100, 300, 400]);
+  assert.deepEqual(await ids(r.output), [100, 300, 400, 100, 300, 400]);
   assert.ok(!(await readFile(r.output)).includes("EXCLUDED-TEXT"));
 });
 
 void test("uncollated copies repeat each sheet; a two-sided sheet holds two pages", async () => {
   const pdf = await source([100, 200, 300]);
   const one = await run(convertPdf, pdf, { copies: 2, collate: false });
-  assert.deepEqual(await sizes(one.output), [100, 100, 200, 200, 300, 300]);
+  assert.deepEqual(await ids(one.output), [100, 100, 200, 200, 300, 300]);
   assert.equal(one.result.kind === "ok" && one.result.sheets, 6);
   const two = await run(convertPdf, pdf, {
     copies: 2,
     collate: false,
     sides: "two-sided-long-edge",
   });
-  assert.deepEqual(await sizes(two.output), [100, 200, 100, 200, 300, 300]);
+  assert.deepEqual(await ids(two.output), [100, 200, 100, 200, 300, 300]);
   assert.equal(two.result.kind === "ok" && two.result.sheets, 4);
   const collated = await run(convertPdf, pdf, {
     copies: 2,
     sides: "two-sided-short-edge",
   });
-  assert.deepEqual(
-    await sizes(collated.output),
-    [100, 200, 300, 100, 200, 300],
-  );
+  assert.deepEqual(await ids(collated.output), [100, 200, 300, 100, 200, 300]);
   assert.equal(collated.result.kind === "ok" && collated.result.sheets, 4);
 });
 
@@ -261,7 +291,7 @@ void test("raster page-ranges and uncollated copies select and repeat pages", as
     pages: [{ lower: 2, upper: 3 }],
   });
   assert.equal(r.result.kind === "ok" && r.result.pages, 4);
-  assert.deepEqual(await sizes(r.output), [200, 200, 300, 300]);
+  assert.deepEqual(await ids(r.output), [200, 200, 300, 300]);
 });
 
 void test("page-ranges that select no page abort the job", async () => {
@@ -305,7 +335,19 @@ void test("an encrypted PDF notes every setting that it could not apply", async 
   const note = (r.result.kind === "ok" && r.result.note) || "";
   assert.match(note, /page-ranges/);
   assert.match(note, /print-color-mode/);
+  assert.match(note, /print-scaling/);
   assert.doesNotMatch(note, /copies/);
+  const a4 = await PDFDocument.create();
+  a4.addPage([595, 842]);
+  a4.context.trailerInfo.Encrypt = a4.context.register(
+    a4.context.obj({ Filter: "Standard" }),
+  );
+  const kept = await run(convertPdf, Buffer.from(await a4.save()), {
+    copies: 2,
+  });
+  const fits = (kept.result.kind === "ok" && kept.result.note) || "";
+  assert.match(fits, /copies/);
+  assert.doesNotMatch(fits, /print-scaling/);
 });
 
 const poppler = spawnSync("pdftoppm", ["-v"]).error === undefined;
@@ -866,4 +908,100 @@ void test("a broken ICC profile is ignored and the JPEG keeps its device color s
     }),
   );
   got.forEach((s, i) => assert.equal(s, "/DeviceGray", `case ${i}`));
+});
+
+/** The four numbers of the Rect of annotation `i` on page `n`. */
+function rect(doc: PDFDocument, n: number, i: number): number[] {
+  const a = doc.getPage(n).node.Annots()!.lookup(i, PDFDict);
+  const r = a.lookup(PDFName.of("Rect"), PDFArray);
+  return [0, 1, 2, 3].map((j) => r.lookup(j, PDFNumber).asNumber());
+}
+
+void test("PDF pages go onto the job media as print-scaling asks (PWG 5100.16 6.2.2)", async () => {
+  const doc = await PDFDocument.create();
+  const small = doc.addPage([100, 300]);
+  small.node.set(
+    PDFName.of("Annots"),
+    doc.context.obj([
+      doc.context.obj({
+        Type: "Annot",
+        Subtype: "Link",
+        Rect: [10, 10, 20, 20],
+      }),
+    ]),
+  );
+  doc.addPage([612, 792]);
+  doc.addPage([842, 595]);
+  doc.addPage([400, 400]).setCropBox(50, 50, 100, 300);
+  doc.addPage([300, 100]).setRotation(degrees(90));
+  const r = await run(convertPdf, Buffer.from(await doc.save()), {
+    margin: 423,
+  });
+  assert.equal(r.result.kind, "ok");
+  const out = await PDFDocument.load(await readFile(r.output));
+  const boxes = out.getPages().map((p) => {
+    const b = p.getMediaBox();
+    return [b.x, b.y, b.width, b.height];
+  });
+  near(
+    boxes.flat(),
+    [
+      [0, 0, a4w, a4h],
+      [0, 0, a4w, a4h],
+      [0, 0, 842, 595],
+      [0, 0, a4w, a4h],
+      [0, 0, a4h, a4w],
+    ].flat(),
+  );
+  const edge = pt(423);
+  const fit = Math.min((a4w - 2 * edge) / 612, (a4h - 2 * edge) / 792);
+  const [mx, my] = [(a4w - 100) / 2, (a4h - 300) / 2];
+  const f = await frames(r.output);
+  near(f[0]!, [1, mx, my, 0, 0, 100, 300]);
+  near(f[1]!, [
+    fit,
+    (a4w - 612 * fit) / 2,
+    (a4h - 792 * fit) / 2,
+    0,
+    0,
+    612,
+    792,
+  ]);
+  assert.equal(f[2], undefined);
+  near(f[3]!, [1, mx - 50, my - 50, 50, 50, 100, 300]);
+  near(f[4]!, [1, (a4h - 300) / 2, (a4w - 100) / 2, 0, 0, 300, 100]);
+  assert.equal(out.getPage(3).node.get(PDFName.of("CropBox")), undefined);
+  assert.equal(out.getPage(4).getRotation().angle, 90);
+  near(rect(out, 0, 0), [10 + mx, 10 + my, 20 + mx, 20 + my]);
+  const fill = await run(convertPdf, Buffer.from(await doc.save()), {
+    scaling: "fill",
+    pages: [{ lower: 1, upper: 1 }],
+  });
+  const k = Math.max(a4w / 100, a4h / 300);
+  near((await frames(fill.output))[0]!, [
+    k,
+    (a4w - 100 * k) / 2,
+    (a4h - 300 * k) / 2,
+    0,
+    0,
+    100,
+    300,
+  ]);
+});
+
+void test("a PDF whose pages have the media size stays byte-identical unless fidelity asks to fit it", async () => {
+  const doc = await PDFDocument.create();
+  doc.addPage([595, 842]);
+  doc.addPage([842, 595]);
+  doc.addPage([597, 843]);
+  const pdf = Buffer.from(await doc.save());
+  const scalings = ["auto", "auto-fit", "fill", "fit", "none"] as const;
+  const runs = await Promise.all(
+    scalings.map((scaling) => run(convertPdf, pdf, { scaling })),
+  );
+  const outs = await Promise.all(runs.map((r) => readFile(r.output)));
+  for (const o of outs) assert.deepEqual(o, pdf);
+  const strict = await run(convertPdf, pdf, { fidelity: true, margin: 423 });
+  const k = (a4w - 2 * pt(423)) / 595;
+  near((await frames(strict.output))[0]!.slice(0, 1), [k]);
 });

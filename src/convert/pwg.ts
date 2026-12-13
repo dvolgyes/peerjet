@@ -2,7 +2,9 @@ import { type FileHandle, open } from "node:fs/promises";
 import { promisify } from "node:util";
 import { deflate } from "node:zlib";
 
+import type { JobSettings } from "../ipp/template.js";
 import { type ImagePage, PdfWriter } from "../pdf/writer.js";
+import { mount } from "./media.js";
 import { chosen, gray, noPages, order, sheets } from "./pages.js";
 import { type Converted, formatError, overLimit, type Task } from "./types.js";
 
@@ -198,15 +200,22 @@ function toGray(px: Buffer, p: PageHeader): Buffer {
   return out;
 }
 
+/** Add page `n` to the PDF on the job media, or at its own size when it has the media size. */
 async function addPage(
   pdf: PdfWriter,
   p: PageHeader,
   pixels: Buffer,
-  mono: boolean,
+  s: JobSettings,
+  n: number,
 ): Promise<void> {
-  const convert = mono && p.colorSpace !== "DeviceGray";
+  const convert = gray(s, n) && p.colorSpace !== "DeviceGray";
   const data = await deflateAsync(convert ? toGray(pixels, p) : pixels);
-  const [pw, ph] = [(p.width * 72) / p.xdpi, (p.height * 72) / p.ydpi];
+  const [w, h] = [(p.width * 72) / p.xdpi, (p.height * 72) / p.ydpi];
+  const {
+    size: [pw, ph],
+    k,
+    at: [x, y],
+  } = mount(s, [w, h]) ?? { size: [w, h], k: 1, at: [0, 0] };
   await pdf.addPage({
     width: p.width,
     height: p.height,
@@ -216,7 +225,7 @@ async function addPage(
     data,
     pageWidth: pw,
     pageHeight: ph,
-    matrix: [pw, 0, 0, ph, 0, 0],
+    matrix: [w * k, 0, 0, h * k, x, y],
     ...(p.decode && !convert ? { decode: p.decode } : {}),
   });
 }
@@ -239,8 +248,7 @@ async function writePages(
     if (typeof p === "string") return formatError(p);
     const pixels = await decodePage(r, p, t.signal);
     t.signal.throwIfAborted();
-    if (chosen(t.settings, n))
-      await addPage(pdf, p, pixels, gray(t.settings, n));
+    if (chosen(t.settings, n)) await addPage(pdf, p, pixels, t.settings, n);
   }
 }
 /* oxlint-enable no-await-in-loop */

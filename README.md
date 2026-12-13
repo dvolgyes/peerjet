@@ -28,7 +28,7 @@ existing PDF. `spool/.work/` holds job records and spooled input; do not edit it
 
 Input formats:
 
-- `application/pdf`: the service checks the PDF and stores the original bytes unchanged.
+- `application/pdf`: the service checks the PDF and stores the original bytes unchanged when the job changes no page.
 - `image/pwg-raster`: 8-bit gray, RGB and CMYK, and 1-bit black, become image-only PDF pages.
 - `image/jpeg`: the image is centered on the requested media (A4 by default). The Exif Orientation tag turns or mirrors
   the image, as a camera recorded it. `print-scaling` sets the size: `auto`, the default, prints an image that is
@@ -37,6 +37,12 @@ Input formats:
   `orientation-requested`, the page is landscape when the image, as shown, is wider than it is tall.
   `orientation-requested` portrait (3) and none (7) give a portrait page, and landscape (4) a landscape page. An
   embedded ICC colour profile goes into the PDF with the image, so a viewer shows the colours the profile defines.
+
+PDF and raster pages go onto the requested media as `print-scaling` defines (PWG 5100.16). A page within 1 mm of the
+media size keeps its own size, unless the job asks for `ipp-attribute-fidelity` and margins. An unscaled page is
+centered on the media; with `none`, the media edge crops a page that is larger than the media. The page shape sets the
+media orientation, and `orientation-requested` has no effect on these formats. The appearances of printable annotations
+move into the page content of a moved page, and links move with the content.
 
 Raster and JPEG output is image-based, so the text in it is not searchable.
 

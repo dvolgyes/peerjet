@@ -6,6 +6,7 @@ import {
   maxCopies,
   type Media,
   mediaList,
+  mediaSlack,
   orientations,
   resolutionDpi,
   scalings,
@@ -207,7 +208,7 @@ function sizeMatch(col: Attribute[]): Media | undefined {
   const y = num(find(col, "y-dimension"));
   if (x === undefined || y === undefined) return undefined;
   return mediaList.find(
-    (m) => Math.abs(m.x - x) <= 100 && Math.abs(m.y - y) <= 100,
+    (m) => Math.abs(m.x - x) <= mediaSlack && Math.abs(m.y - y) <= mediaSlack,
   );
 }
 

@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 
-import type { JobSettings } from "../ipp/template.js";
 import { PdfWriter } from "../pdf/writer.js";
+import { position } from "./media.js";
 import { chosen, gray, noPages, order, sheets } from "./pages.js";
 import { type Converted, formatError, overLimit, type Task } from "./types.js";
 
@@ -217,35 +217,6 @@ function jpegFrame(b: Buffer): Frame | string {
 }
 
 /**
- * Return the factor that scales a document of w × h points onto a page of pw × ph points whose printable area is
- * aw × ah (PWG 5100.16 section 6.2.2).
- *
- * `auto` and `auto-fit` keep a document that is smaller than the page at its size unless the job asks for fidelity.
- * `fill` covers the whole page and `none` keeps the size; the page edge crops what extends beyond it.
- */
-function scale(
-  s: JobSettings,
-  [w, h]: [number, number],
-  [pw, ph]: [number, number],
-  [aw, ah]: [number, number],
-): number {
-  let mode = s.scaling;
-  if (mode === "auto" || mode === "auto-fit") {
-    const big = s.fidelity || w > pw || h > ph;
-    if (!big) mode = "none";
-    else mode = mode === "auto" && s.margin === 0 ? "fill" : "fit";
-  }
-  if (mode === "fill") return Math.max(pw / w, ph / h);
-  if (mode === "none") return 1;
-  return Math.min(aw / w, ah / h);
-}
-
-/** Convert hundredths of a millimetre to PDF points. */
-function pt(hmm: number): number {
-  return (hmm / 2540) * 72;
-}
-
-/**
  * Embed a JPEG unchanged on one page of the job media per copy, centered and scaled as `print-scaling` asks.
  *
  * The image size comes from its JFIF or Exif resolution, 72 pixels per inch without one.
@@ -268,12 +239,11 @@ export async function convertJpeg(t: Task): Promise<Converted> {
   const [iw, ih] = frame.turn >= 5 ? [sh, sw] : [sw, sh];
   const o = t.settings.orientation;
   const wide = o === 4 || (o === undefined && iw > ih);
-  let [pw, ph] = [pt(t.settings.media.x), pt(t.settings.media.y)];
-  if (wide !== pw > ph) [pw, ph] = [ph, pw];
-  const edge = pt(t.settings.margin);
-  const [aw, ah] = [pw - 2 * edge, ph - 2 * edge];
-  const k = scale(t.settings, [iw, ih], [pw, ph], [aw, ah]);
-  const [w, h] = [iw * k, ih * k];
+  const {
+    size: [pw, ph],
+    k,
+    at: [x, y],
+  } = position(t.settings, [iw, ih], wide);
   t.signal.throwIfAborted();
   const pdf = await PdfWriter.create(t.output);
   try {
@@ -286,7 +256,7 @@ export async function convertJpeg(t: Task): Promise<Converted> {
       data,
       pageWidth: pw,
       pageHeight: ph,
-      matrix: place(frame.turn, (pw - w) / 2, (ph - h) / 2, w, h),
+      matrix: place(frame.turn, x, y, iw * k, ih * k),
       gray: frame.components === 3 && gray(t.settings, 1),
       ...(frame.icc ? { icc: frame.icc } : {}),
     });

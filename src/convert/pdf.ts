@@ -15,6 +15,7 @@ import {
 } from "pdf-lib";
 
 import type { JobSettings } from "../ipp/template.js";
+import { mount } from "./media.js";
 import { gray, noPages, order, selected, sheets } from "./pages.js";
 import { type Converted, formatError, overLimit, type Task } from "./types.js";
 
@@ -117,6 +118,104 @@ function subdict(ctx: PDFContext, parent: PDFDict, key: string): PDFDict {
   return made;
 }
 
+/** Return the resource dictionary of page `p`, made empty when the page has none. */
+function resources(ctx: PDFContext, p: PDFPage): PDFDict {
+  const found = p.node.Resources();
+  if (found) return found;
+  const made = ctx.obj({});
+  p.node.set(name("Resources"), made);
+  return made;
+}
+
+/** Put the content streams of page `p` between new streams that hold `before` and `after`. */
+function wrap(ctx: PDFContext, p: PDFPage, before: string, after: string) {
+  const raw = p.node.get(name("Contents"));
+  const found = raw ? ctx.lookup(raw) : undefined;
+  const parts = found instanceof PDFArray ? found.asArray() : raw ? [raw] : [];
+  const head = ctx.register(ctx.stream(before));
+  const tail = ctx.register(ctx.stream(after));
+  p.node.set(name("Contents"), ctx.obj([head, ...parts, tail]));
+}
+
+/** Return content that draws the printable annotation appearances of `p`; drop every annotation with an appearance. */
+function flatten(ctx: PDFContext, p: PDFPage, res: PDFDict): string {
+  const annots = p.node.Annots();
+  if (!annots) return "";
+  const keep: PDFObject[] = [];
+  let marks = "";
+  for (const a of annots.asArray()) {
+    const d = ctx.lookupMaybe(a, PDFDict);
+    const ap = d?.lookupMaybe(name("AP"), PDFDict);
+    const n = ap?.get(name("N"));
+    if (!d || !n) {
+      keep.push(a);
+      continue;
+    }
+    const flags = d.lookupMaybe(name("F"), PDFNumber)?.asNumber() ?? 0;
+    if ((flags & 4) === 0 || (flags & 2) !== 0) continue;
+    const states = ctx.lookup(n);
+    const ref =
+      states instanceof PDFDict
+        ? states.get(d.lookupMaybe(name("AS"), PDFName) ?? name("Off"))
+        : n;
+    const form = ref ? ctx.lookup(ref) : undefined;
+    const rect = numbers(d.lookupMaybe(name("Rect"), PDFArray));
+    if (!(ref instanceof PDFRef) || !(form instanceof PDFStream) || !rect)
+      continue;
+    const at = placement(form, rect);
+    if (!at) continue;
+    const xo = subdict(ctx, res, "XObject");
+    const k = unique(xo, "PJAnnot", ref);
+    xo.set(name(k), ref);
+    marks += `q ${at.map(fmt).join(" ")} cm /${k} Do Q\n`;
+  }
+  if (keep.length > 0) p.node.set(name("Annots"), ctx.obj(keep));
+  else p.node.delete(name("Annots"));
+  return marks;
+}
+
+/** Return whether print-scaling moves page `p` onto the job media. */
+function moves(s: JobSettings, p: PDFPage): boolean {
+  const { width, height } = p.getCropBox();
+  return mount(s, [width, height]) !== undefined;
+}
+
+/**
+ * Place page `p` on the job media as print-scaling asks; a page of the media size keeps its own size.
+ *
+ * The content draws scaled and clipped to the former crop box, with the printable annotation appearances.
+ * The page keeps its rotation, and the remaining annotations move with the content.
+ */
+function fit(ctx: PDFContext, p: PDFPage, s: JobSettings): void {
+  const { x, y, width, height } = p.getCropBox();
+  const pos = mount(s, [width, height]);
+  if (!pos) return;
+  const {
+    size: [pw, ph],
+    k,
+    at: [ax, ay],
+  } = pos;
+  const [e, f] = [ax - k * x, ay - k * y];
+  const marks = flatten(ctx, p, resources(ctx, p));
+  const m = [k, 0, 0, k, e, f].map(fmt).join(" ");
+  const clip = [x, y, width, height].map(fmt).join(" ");
+  wrap(ctx, p, `q ${m} cm ${clip} re W n q\n`, `\nQ\n${marks}Q\n`);
+  p.node.set(name("MediaBox"), ctx.obj([0, 0, pw, ph]));
+  for (const b of ["CropBox", "BleedBox", "TrimBox", "ArtBox"])
+    p.node.delete(name(b));
+  for (const a of p.node.Annots()?.asArray() ?? []) {
+    const d = ctx.lookupMaybe(a, PDFDict);
+    for (const key of ["Rect", "QuadPoints"]) {
+      const v = numbers(d?.lookupMaybe(name(key), PDFArray));
+      if (v)
+        d?.set(
+          name(key),
+          ctx.obj(v.map((c, i) => (i % 2 === 0 ? c * k + e : c * k + f))),
+        );
+    }
+  }
+}
+
 /** Desaturation for one document: one blend state that its gray pages share. */
 class Grayer {
   private readonly doc: PDFDocument;
@@ -137,63 +236,18 @@ class Grayer {
   page(p: PDFPage): void {
     const ctx = this.doc.context;
     const { x, y, width, height } = p.getMediaBox();
-    let res = p.node.Resources();
-    if (!res) {
-      res = ctx.obj({});
-      p.node.set(name("Resources"), res);
-    }
+    const res = resources(ctx, p);
     const ext = subdict(ctx, res, "ExtGState");
     const gs = unique(ext, "PJGray", this.state);
     ext.set(name(gs), this.state);
-    const marks = this.flatten(p, res);
-    const raw = p.node.get(name("Contents"));
-    const found = raw ? ctx.lookup(raw) : undefined;
-    const parts =
-      found instanceof PDFArray ? found.asArray() : raw ? [raw] : [];
+    const marks = flatten(ctx, p, res);
     const box = [x, y, width, height].map(fmt).join(" ");
-    const under = ctx.register(ctx.stream(`q 1 g ${box} re f Q q\n`));
-    const over = ctx.register(
-      ctx.stream(`\nQ\n${marks}${overlay(gs, x, y, width, height)}`),
+    wrap(
+      ctx,
+      p,
+      `q 1 g ${box} re f Q q\n`,
+      `\nQ\n${marks}${overlay(gs, x, y, width, height)}`,
     );
-    p.node.set(name("Contents"), ctx.obj([under, ...parts, over]));
-  }
-
-  /** Return content that draws the printable annotation appearances; drop every annotation with an appearance. */
-  private flatten(p: PDFPage, res: PDFDict): string {
-    const ctx = this.doc.context;
-    const annots = p.node.Annots();
-    if (!annots) return "";
-    const keep: PDFObject[] = [];
-    let marks = "";
-    for (const a of annots.asArray()) {
-      const d = ctx.lookupMaybe(a, PDFDict);
-      const ap = d?.lookupMaybe(name("AP"), PDFDict);
-      const n = ap?.get(name("N"));
-      if (!d || !n) {
-        keep.push(a);
-        continue;
-      }
-      const flags = d.lookupMaybe(name("F"), PDFNumber)?.asNumber() ?? 0;
-      if ((flags & 4) === 0 || (flags & 2) !== 0) continue;
-      const states = ctx.lookup(n);
-      const ref =
-        states instanceof PDFDict
-          ? states.get(d.lookupMaybe(name("AS"), PDFName) ?? name("Off"))
-          : n;
-      const form = ref ? ctx.lookup(ref) : undefined;
-      const rect = numbers(d.lookupMaybe(name("Rect"), PDFArray));
-      if (!(ref instanceof PDFRef) || !(form instanceof PDFStream) || !rect)
-        continue;
-      const at = placement(form, rect);
-      if (!at) continue;
-      const xo = subdict(ctx, res, "XObject");
-      const k = unique(xo, "PJAnnot", ref);
-      xo.set(name(k), ref);
-      marks += `q ${at.map(fmt).join(" ")} cm /${k} Do Q\n`;
-    }
-    if (keep.length > 0) p.node.set(name("Annots"), ctx.obj(keep));
-    else p.node.delete(name("Annots"));
-    return marks;
   }
 }
 
@@ -242,6 +296,7 @@ function layout(doc: PDFDocument, s: JobSettings, picked: number[]): void {
       const v = p.node.getInheritableAttribute(k);
       if (v) p.node.set(k, v);
     }
+  for (const n of picked) fit(doc.context, pages[n - 1]!, s);
   const grays = picked.filter((n) => gray(s, n));
   if (grays.length > 0) {
     const g = new Grayer(doc);
@@ -274,6 +329,7 @@ function unapplied(
   s: JobSettings,
   picked: number,
   count: number,
+  scaled: boolean,
 ): string | undefined {
   const mono =
     s.color === "monochrome" ||
@@ -282,6 +338,7 @@ function unapplied(
     s.copies > 1 ? `copies (${s.copies})` : "",
     picked < count ? "page-ranges" : "",
     mono ? "print-color-mode" : "",
+    scaled ? "print-scaling" : "",
   ].filter(Boolean);
   return lost.length > 0
     ? `${lost.join(", ")} not applied to an encrypted PDF.`
@@ -309,10 +366,13 @@ export async function convertPdf(t: Task): Promise<Converted> {
   const over = locked ? undefined : overLimit(t, picked.length);
   if (over) return over;
   const seq = locked ? order(s, count, 1) : order(s, picked.length);
+  const pages = doc.getPages();
+  const scaled = picked.some((n) => moves(s, pages[n - 1]!));
   const plain =
     locked ||
     (picked.length === count &&
       seq.length === count &&
+      !scaled &&
       !picked.some((n) => gray(s, n)));
   if (plain) {
     await copyFile(t.input, t.output, constants.COPYFILE_EXCL);
@@ -328,7 +388,7 @@ export async function convertPdf(t: Task): Promise<Converted> {
     }
   }
   await sync(t.output);
-  const note = locked ? unapplied(s, picked.length, count) : undefined;
+  const note = locked ? unapplied(s, picked.length, count, scaled) : undefined;
   return {
     kind: "ok",
     pages: seq.length,

@@ -22,8 +22,8 @@ let pdf: Buffer;
 before(async () => {
   dir = await mkdtemp(join(tmpdir(), "peerjet-server-"));
   const doc = await PDFDocument.create();
-  doc.addPage([200, 300]);
-  doc.addPage([200, 300]);
+  doc.addPage([595, 842]);
+  doc.addPage([595, 842]);
   pdf = Buffer.from(await doc.save());
 });
 after(async () => {
