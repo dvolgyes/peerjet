@@ -50,11 +50,10 @@ scripts/test-print.sh a.pdf # prints a file
 scripts/uninstall.sh        # removes the queue
 ```
 
-After `install.sh`, the `VirtualPDF` printer also shows in the print dialog of desktop applications.
-Keep the server running while you print.
-If a job does not arrive, `lpstat -p VirtualPDF -o` shows the queue state, and `cupsenable VirtualPDF` restarts a stopped
-queue.
-`PEERJET_PORT`, `PEERJET_SPOOL` and `PEERJET_QUEUE` change the defaults.
+After `install.sh`, the `VirtualPDF` printer also shows in the print dialog of desktop applications. Keep the server
+running while you print. If a job does not arrive, `lpstat -p VirtualPDF -o` shows the queue state, and
+`cupsenable VirtualPDF` restarts a stopped queue. `PEERJET_PORT`, `PEERJET_SPOOL` and `PEERJET_QUEUE` change the
+defaults.
 
 ## Registration
 
@@ -73,10 +72,11 @@ lpadmin -p VirtualPDF -E -v ipp://127.0.0.1:8631/ipp/print -m everywhere
 | Client | Status |
 | -- | -- |
 | CUPS 2.4 `ipptool`: `ipp-1.1.test` (includes Cancel-Job), `ipp-2.0.test`, `print-job`, `create-job`, `validate-job`, `get-jobs`, `get-job-attributes`, `print-job-media-col` | Tested on Linux, all pass |
-| CUPS 2.4 `ipptool`: `ipp-2.1.test`, `ipp-2.2.test`, `ipp-everywhere.test` | Fail: job hold, priority, notifications, page ranges, supplies and icons are not implemented |
+| CUPS 2.4 `ipptool`: `ipp-everywhere.test` | 31 of 32 pass. The failing check expects `overrides-supported` to contain `document-number`; PWG 5100.6 names the member `document-numbers`, and the CUPS reference printer `ippeveprinter` fails the same check |
+| CUPS 2.4 `ipptool`: `ipp-2.1.test`, `ipp-2.2.test` | Fail: the IPP/2.1 and IPP/2.2 operations and attributes are not implemented (job hold and release, priority, job sheets, Set-Job-Attributes, event notifications, multiple-document jobs, number-up) |
 | `driverless` (cups-filters) PPD generation | Tested on Linux |
 | Ghostscript-made PWG raster (gray, RGB, CMYK, 1-bit) and JPEG | Tested on Linux, output checked with `pdfinfo` and `mutool` |
-| Linux CUPS queue (`lpadmin -m everywhere`) | Not tested |
+| Linux CUPS queue (`lpadmin -m everywhere`) | Tested on Linux with `lp`: page ranges, copies, collation, two-sided and monochrome |
 | Windows (Microsoft IPP Class Driver) | Not tested |
 | macOS | Not tested |
 
@@ -84,9 +84,9 @@ lpadmin -p VirtualPDF -E -v ipp://127.0.0.1:8631/ipp/print -m everywhere
 
 - No mDNS discovery: register the printer with its URI.
 - No TLS and no authentication: keep the default `127.0.0.1` listen address.
-- One document per job; copies 1; one-sided; A4 and Letter only.
-- `print-color-mode=monochrome` changes only PWG raster output, because the client renders the raster. PDF and JPEG
-  input stay in color.
+- One document per job; A4 and Letter only.
+- An encrypted PDF is stored unchanged, so copies, page ranges and monochrome do not apply to it. The job state message
+  names the settings that were not applied.
 - No `image/urf` (Apple raster); macOS may need it.
 - Conversions run in the service process, two at a time, with a 120 s deadline per job.
 

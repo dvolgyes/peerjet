@@ -10,26 +10,26 @@ queue="${PEERJET_QUEUE:-VirtualPDF}"
 spool="${PEERJET_SPOOL:-$PWD/spool}"
 
 count() {
-  local files=("$spool"/*.pdf)
-  echo "${#files[@]}"
+	local files=("$spool"/*.pdf)
+	echo "${#files[@]}"
 }
 
 before=$(count)
 if [ $# -gt 0 ]; then
-  lp -d "$queue" "$@"
+	lp -d "$queue" "$@"
 else
-  printf 'PeerJet test page\n\nPrinted %s\n' "$(date)" | lp -d "$queue" -t "PeerJet test page"
+	printf 'PeerJet test page\n\nPrinted %s\n' "$(date)" | lp -d "$queue" -t "PeerJet test page"
 fi
 
 for _ in $(seq 60); do
-  if [ "$(count)" -gt "$before" ]; then
-    files=("$spool"/*.pdf)
-    newest="${files[-1]}"
-    echo "$newest"
-    command -v pdfinfo >/dev/null && pdfinfo "$newest" | grep -E '^(Pages|Page size):' >&2
-    exit 0
-  fi
-  sleep 0.5
+	if [ "$(count)" -gt "$before" ]; then
+		files=("$spool"/*.pdf)
+		newest="${files[-1]}"
+		echo "$newest"
+		command -v pdfinfo >/dev/null && pdfinfo "$newest" | grep -E '^(Pages|Page size):' >&2
+		exit 0
+	fi
+	sleep 0.5
 done
 
 echo "test-print: no new PDF in $spool after 30 s" >&2

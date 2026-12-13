@@ -9,9 +9,9 @@ queue="${PEERJET_QUEUE:-VirtualPDF}"
 uri="ipp://127.0.0.1:$port/ipp/print"
 
 if ! curl -fs --max-time 3 "http://127.0.0.1:$port/" >/dev/null; then
-  echo "install: no PeerJet server answers on port $port." >&2
-  echo "install: start it first in another terminal: scripts/run.sh" >&2
-  exit 1
+	echo "install: no PeerJet server answers on port $port." >&2
+	echo "install: start it first in another terminal: scripts/run.sh" >&2
+	exit 1
 fi
 
 sudo lpadmin -p "$queue" -E -v "$uri" -m everywhere
