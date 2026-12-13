@@ -433,6 +433,30 @@ void test("job records written before copies support load with one copy", async 
   }
 });
 
+void test("a corrupt job record is skipped and the other jobs load", async () => {
+  const a = await start("corrupt");
+  const print = async () =>
+    settle(a, jobId(await ipp(a, message(a, Op.printJob, [pdfFormat]), pdf)));
+  await print();
+  await print();
+  await a.close();
+  await writeFile(join(dir, "corrupt", ".work", "0002.json"), "{not json");
+  const b = await start("corrupt");
+  try {
+    const status = async (id: number) =>
+      (
+        await ipp(
+          b,
+          message(b, Op.getJobAttributes, [attr.integer("job-id", id)]),
+        )
+      ).code;
+    assert.equal(await status(1), Status.ok);
+    assert.equal(await status(2), Status.notFound);
+  } finally {
+    await b.close();
+  }
+});
+
 function get(
   url: string,
 ): Promise<{ status: number; type: string; body: Buffer }> {

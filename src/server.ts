@@ -267,6 +267,7 @@ export async function startPrinter(o: ServerOptions): Promise<Printer> {
       `job ${c.jobId}: ${c.pageCount} page(s) from ${c.format} -> ${c.pdfPath}`,
     );
   });
+  await jobs.recover();
   const ctxRef: { ctx?: Context } = {};
   const pictures: Pictures = new Map();
   const server: Server = createServer((req, res) => {
@@ -305,7 +306,6 @@ export async function startPrinter(o: ServerOptions): Promise<Printer> {
     log: o.log,
     maxBytes,
   };
-  await jobs.recover();
   return {
     uri,
     jobs,

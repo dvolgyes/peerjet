@@ -77,6 +77,15 @@ function isRecord(v: unknown): v is JobRecord {
   });
 }
 
+/** Parse JSON text; text that is not valid JSON gives `undefined`. */
+function parse(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
 /** Give settings that records of older versions lack their default values. */
 function upgrade(data: unknown): unknown {
   if (typeof data !== "object" || data === null) return data;
@@ -226,8 +235,7 @@ export class Spool {
     );
     const out: JobRecord[] = [];
     for (const [i, text] of texts.entries()) {
-      const data: unknown = JSON.parse(text);
-      const rec = upgrade(data);
+      const rec = upgrade(parse(text));
       if (isRecord(rec)) out.push(rec);
       else skip(names[i]!);
     }
