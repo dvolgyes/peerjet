@@ -74,22 +74,28 @@ on the pfs control action (JSON, 8 KiB limit, validator before use):
 - `hello {version, role: station|sender, name?, token?}`: the station sends its display name; a sender sends a random
   128-bit `token` that stays the same across its reconnects. A sender greets only the peer whose verified `userId` gives
   its code (ADR 0002), so no other peer gets its token or its files.
-- `offer {file, name, bytes, type, transfer}`: sender to station, one per file; `file` is a sender-local number; `type`
-  is `pdf`, `jpeg` or `png`.
+- `offer {file, name, bytes, kind}`: sender to station, one per file; `file` is a sender-local number that the sender
+  never reuses; `kind` is `pdf`, `jpeg` or `png`.
 - `accept {file}` / `refuse {file, reason}`: the station accepts within its limits (decision 9) and refuses with a
-  reason otherwise.
-- `cancel {file}`: the sender withdraws a file before the decision.
+  reason otherwise. A refused offer leaves no record, so the sender can offer the file again later.
+- `held {file}`: the answer to a new offer of a file that the station holds and the operator has not decided yet.
+- `cancel {file}`: the sender withdraws a file before the decision; the station answers with `result` `declined`, so
+  every accepted file gets exactly one result.
 - `result {file, outcome: printed|declined|failed, reason?}`: after the operator decides (web) or after `lp` returns
   (CLI). "Printed" means the operator confirmed the submission, not physical output.
 - `busy`: the station has its maximum number of senders.
 
 Bytes: one file at a time per sender, on the pfs negotiated data channel of that peer's connection, with the pfs window,
-`end {bytes, digest}` and `done`. The station never prints the same `(token, file)` twice; after a reconnect the sender
-offers its unfinished files again and the station answers from its record (Folio rule "Never replay a print request
+`end {bytes, digest}` and `done`. A transfer that a disconnect breaks starts again from zero, so the offer has no
+`transfer` value; the station frees its bytes when the connection ends, or when a new connection with the same token
+arrives. The station never prints the same `(token, file)` twice; after a reconnect the sender offers its unfinished
+files again and the station answers from its record with `held` or `result` (Folio rule "Never replay a print request
 automatically").
 
 **Station limits (defaults, configurable):** 8 senders, 20 queued files per sender, 50 MB per file, 500 pages per file,
-512 MB held in total. Above a limit the station refuses with a reason that the sender shows.
+512 MB held in total, 500 files per sender in the life of the station (so offer and cancel cannot grow the record
+without bound). Above a limit the station refuses with a reason that the sender shows. The queue checks bytes; the
+converter checks pages.
 
 **Web station (Folio stages Connect, Select, Review, Confirm, Results).**
 
@@ -195,7 +201,12 @@ Each ends with `pre-commit run --all` and one commit per repository; nothing is 
     134 passed. 3 Firefox browser tests failed, with or without the change: public relays did not answer, and Firefox
     logged each failed socket as a console error.
 03. **Protocol and queue** (`src/core`): validators and the pure station state machine. Check: unit tests for limits,
-    cancel, refuse, `busy`, reconnect without double print.
+    cancel, refuse, `busy`, reconnect without double print. Result (done): `protocol.ts` (`control()` validator,
+    `token()`) and `queue.ts` (`Station`: `receive`, `arrived`, `decide`, `leave`, `waiting`; each returns the messages
+    to send and does no I/O). Changes to the protocol above: `kind` in place of `type` (which names the message), no
+    `transfer`, a new `held`, `cancel` answered with a result, and a per-sender record limit. Checks: 13 new unit tests
+    (93 in total); four deliberate faults in the built queue (no release on leave, a second decision, no `busy`, no
+    release on decision) each made a test fail.
 04. **Bytes-based conversion:** `pdf/writer.ts` and `convert/*` take and return bytes; no `node:` import in them; PNG
     via pdf-lib. Check: the existing 80 tests pass; a browser test converts a JPEG and a PNG.
 05. **Sessions** (`src/link`): station and sender over the pfs room, with the station key and code of ADR 0002 (pfs
