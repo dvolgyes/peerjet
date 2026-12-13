@@ -30,7 +30,9 @@ Input formats:
 - `application/pdf`: the service checks the PDF and stores the original bytes unchanged.
 - `image/pwg-raster`: 8-bit gray, RGB and CMYK, and 1-bit black, become image-only PDF pages.
 - `image/jpeg`: the image is centered on the requested media (A4 by default). The Exif Orientation tag turns or mirrors
-  the image, as a camera recorded it.
+  the image, as a camera recorded it. `print-scaling` sets the size: `auto`, the default, prints an image that is
+  smaller than the page at the size its JFIF or Exif resolution gives (72 pixels per inch without one), and fits a
+  larger image inside the margins. `fit`, `fill`, `none` and `auto-fit` work as PWG 5100.16 defines them.
 
 Raster and JPEG output is image-based, so the text in it is not searchable.
 

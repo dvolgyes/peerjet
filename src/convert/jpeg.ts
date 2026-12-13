@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 
+import type { JobSettings } from "../ipp/template.js";
 import { PdfWriter } from "../pdf/writer.js";
 import { chosen, gray, noPages, order, sheets } from "./pages.js";
 import { type Converted, formatError, overLimit, type Task } from "./types.js";
@@ -10,38 +11,80 @@ interface Frame {
   components: number;
   /** The Exif Orientation value, 1 to 8; 1 when the stream has none. */
   turn: number;
+  /** Horizontal and vertical pixels per inch from JFIF or Exif; absent when the stream gives none. */
+  dpi?: [number, number];
+}
+
+/** Exif data that placement uses. */
+interface Exif {
+  turn: number;
+  dpi?: [number, number];
 }
 
 type Matrix = [number, number, number, number, number, number];
 
 const supportedSof = new Set([0xc0, 0xc1, 0xc2]);
 
+/** The resolution that the Exif standard assumes when an image gives none. */
+const baseDpi = 72;
+
+/** Accept a resolution only within a range that a real image can have. */
+function sane(dpi: number): boolean {
+  return Number.isFinite(dpi) && dpi >= 1 && dpi <= 100_000;
+}
+
 /**
- * Read the Orientation tag (0x0112) of IFD0 from an APP1 segment payload.
+ * Read Orientation (0x0112), XResolution (0x011a), YResolution (0x011b) and ResolutionUnit (0x0128) of IFD0 from an
+ * APP1 segment payload.
  *
- * Returns `undefined` for an APP1 segment that is not Exif, and 1 for Exif data that is malformed or lacks a valid value.
+ * Returns `undefined` for an APP1 segment that is not Exif. Malformed Exif gives orientation 1 and no resolution; an
+ * invalid tag value counts as absent.
  */
-function orientation(app1: Buffer): number | undefined {
+function exif(app1: Buffer): Exif | undefined {
   if (app1.length < 14 || app1.toString("latin1", 0, 6) !== "Exif\0\0")
     return undefined;
   const tiff = app1.subarray(6);
   const endian = tiff.toString("latin1", 0, 2);
-  if (endian !== "II" && endian !== "MM") return 1;
+  if (endian !== "II" && endian !== "MM") return { turn: 1 };
   const le = endian === "II";
   const u16 = (o: number) => (le ? tiff.readUInt16LE(o) : tiff.readUInt16BE(o));
   const u32 = (o: number) => (le ? tiff.readUInt32LE(o) : tiff.readUInt32BE(o));
-  if (u16(2) !== 42) return 1;
+  if (u16(2) !== 42) return { turn: 1 };
   const ifd = u32(4);
-  if (ifd + 2 > tiff.length) return 1;
+  if (ifd + 2 > tiff.length) return { turn: 1 };
+  const tags = new Map<number, number>();
   const count = u16(ifd);
   for (let i = 0; i < count; i++) {
     const e = ifd + 2 + i * 12;
-    if (e + 12 > tiff.length) return 1;
-    if (u16(e) !== 0x0112) continue;
-    const v = u16(e + 8);
-    return u16(e + 2) === 3 && v >= 1 && v <= 8 ? v : 1;
+    if (e + 12 > tiff.length) return { turn: 1 };
+    const [tag, type] = [u16(e), u16(e + 2)];
+    if (type === 3 && u32(e + 4) === 1) tags.set(tag, u16(e + 8));
+    if (type === 5 && u32(e + 4) === 1) {
+      const at = u32(e + 8);
+      if (at + 8 <= tiff.length && u32(at + 4) > 0)
+        tags.set(tag, u32(at) / u32(at + 4));
+    }
   }
-  return 1;
+  const t = tags.get(0x0112) ?? 1;
+  const turn = Number.isInteger(t) && t >= 1 && t <= 8 ? t : 1;
+  const per = { 2: 1, 3: 2.54 }[tags.get(0x0128) ?? 2];
+  const [x, y] = [tags.get(0x011a), tags.get(0x011b)];
+  if (per === undefined || x === undefined || y === undefined) return { turn };
+  const dpi: [number, number] = [x * per, y * per];
+  return dpi.every(sane) ? { turn, dpi } : { turn };
+}
+
+/** Read the pixel density of a JFIF APP0 segment payload; undefined without an absolute unit. */
+function jfif(app0: Buffer): [number, number] | undefined {
+  if (app0.length < 12 || app0.toString("latin1", 0, 5) !== "JFIF\0")
+    return undefined;
+  const per = { 1: 1, 2: 2.54 }[app0[7]!];
+  if (per === undefined) return undefined;
+  const dpi: [number, number] = [
+    app0.readUInt16BE(8) * per,
+    app0.readUInt16BE(10) * per,
+  ];
+  return dpi.every(sane) ? dpi : undefined;
 }
 
 /**
@@ -76,11 +119,17 @@ function place(
   }
 }
 
-/** Find the frame header and Exif orientation of a JPEG stream; returns a reason when the stream is unsupported. */
+/**
+ * Find the frame header, Exif orientation and resolution of a JPEG stream; returns a reason when the stream is
+ * unsupported.
+ *
+ * A JFIF density takes precedence over an Exif resolution.
+ */
 function jpegFrame(b: Buffer): Frame | string {
   if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8)
     return "missing JPEG start-of-image marker";
-  let turn: number | undefined;
+  let meta: Exif | undefined;
+  let density: [number, number] | undefined;
   let pos = 2;
   while (pos + 4 <= b.length) {
     if (b[pos] !== 0xff) return "corrupt JPEG marker sequence";
@@ -97,8 +146,9 @@ function jpegFrame(b: Buffer): Frame | string {
       return "JPEG scan data before a frame header";
     const len = b.readUInt16BE(pos + 2);
     if (len < 2) return "corrupt JPEG segment length";
-    if (marker === 0xe1)
-      turn ??= orientation(b.subarray(pos + 4, pos + 2 + len));
+    const payload = b.subarray(pos + 4, pos + 2 + len);
+    if (marker === 0xe0) density ??= jfif(payload);
+    if (marker === 0xe1) meta ??= exif(payload);
     if (
       marker >= 0xc0 &&
       marker <= 0xcf &&
@@ -108,11 +158,13 @@ function jpegFrame(b: Buffer): Frame | string {
     ) {
       if (!supportedSof.has(marker)) return "unsupported JPEG coding process";
       if (pos + 10 > b.length) return "truncated JPEG frame header";
+      const dpi = density ?? meta?.dpi;
       const frame = {
         height: b.readUInt16BE(pos + 5),
         width: b.readUInt16BE(pos + 7),
         components: b[pos + 9]!,
-        turn: turn ?? 1,
+        turn: meta?.turn ?? 1,
+        ...(dpi ? { dpi } : {}),
       };
       if (b[pos + 4] !== 8) return "JPEG precision other than 8 bits";
       if (frame.width === 0 || frame.height === 0)
@@ -126,14 +178,39 @@ function jpegFrame(b: Buffer): Frame | string {
   return "truncated JPEG";
 }
 
+/**
+ * Return the factor that scales a document of w × h points onto a page of pw × ph points whose printable area is
+ * aw × ah (PWG 5100.16 section 6.2.2).
+ *
+ * `auto` and `auto-fit` keep a document that is smaller than the page at its size unless the job asks for fidelity.
+ * `fill` covers the whole page and `none` keeps the size; the page edge crops what extends beyond it.
+ */
+function scale(
+  s: JobSettings,
+  [w, h]: [number, number],
+  [pw, ph]: [number, number],
+  [aw, ah]: [number, number],
+): number {
+  let mode = s.scaling;
+  if (mode === "auto" || mode === "auto-fit") {
+    const big = s.fidelity || w > pw || h > ph;
+    if (!big) mode = "none";
+    else mode = mode === "auto" && s.margin === 0 ? "fill" : "fit";
+  }
+  if (mode === "fill") return Math.max(pw / w, ph / h);
+  if (mode === "none") return 1;
+  return Math.min(aw / w, ah / h);
+}
+
 /** Convert hundredths of a millimetre to PDF points. */
 function pt(hmm: number): number {
   return (hmm / 2540) * 72;
 }
 
 /**
- * Embed a JPEG unchanged on one page of the job media per copy, fitted inside the margins with its aspect ratio kept.
+ * Embed a JPEG unchanged on one page of the job media per copy, centered and scaled as `print-scaling` asks.
  *
+ * The image size comes from its JFIF or Exif resolution, 72 pixels per inch without one.
  * The page shows the image turned and mirrored as its Exif Orientation asks.
  * A monochrome color JPEG keeps its data; a blend on the page removes the color.
  */
@@ -150,10 +227,11 @@ export async function convertJpeg(t: Task): Promise<Converted> {
   if (t.settings.landscape) [pw, ph] = [ph, pw];
   const edge = pt(t.settings.margin);
   const [aw, ah] = [pw - 2 * edge, ph - 2 * edge];
-  const [iw, ih] =
-    frame.turn >= 5 ? [frame.height, frame.width] : [frame.width, frame.height];
-  const scale = Math.min(aw / iw, ah / ih);
-  const [w, h] = [iw * scale, ih * scale];
+  const [xd, yd] = frame.dpi ?? [baseDpi, baseDpi];
+  const [sw, sh] = [(frame.width * 72) / xd, (frame.height * 72) / yd];
+  const [iw, ih] = frame.turn >= 5 ? [sh, sw] : [sw, sh];
+  const k = scale(t.settings, [iw, ih], [pw, ph], [aw, ah]);
+  const [w, h] = [iw * k, ih * k];
   t.signal.throwIfAborted();
   const pdf = await PdfWriter.create(t.output);
   try {

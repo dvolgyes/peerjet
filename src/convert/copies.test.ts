@@ -164,10 +164,14 @@ async function placement(path: string): Promise<number[]> {
 }
 
 void test("a JPEG fits inside the job margins and repeats per copy", async () => {
-  const borderless = await run(convertJpeg, jpeg);
+  const borderless = await run(convertJpeg, jpeg, { scaling: "fit" });
   const [w0] = await placement(borderless.output);
   assert.ok(Math.abs(w0! - pt(mediaList[0]!.x)) < 0.01);
-  const bordered = await run(convertJpeg, jpeg, { copies: 2, margin: 423 });
+  const bordered = await run(convertJpeg, jpeg, {
+    copies: 2,
+    margin: 423,
+    scaling: "fit",
+  });
   assert.equal(bordered.result.kind === "ok" && bordered.result.pages, 2);
   const [w, , x] = await placement(bordered.output);
   assert.ok(Math.abs(w! - pt(mediaList[0]!.x - 2 * 423)) < 0.01);
@@ -476,7 +480,7 @@ async function matrix(path: string): Promise<number[]> {
 
 /** Convert a JPEG and return the placement matrix of its first page. */
 async function placed(input: Buffer): Promise<number[]> {
-  const r = await run(convertJpeg, input);
+  const r = await run(convertJpeg, input, { scaling: "fit" });
   assert.equal(r.result.kind, "ok");
   return matrix(r.output);
 }
@@ -571,7 +575,10 @@ void test(
     const turns = [1, 2, 3, 4, 5, 6, 7, 8];
     const views = await Promise.all(
       turns.map(async (turn) =>
-        render((await run(convertJpeg, exif(marked, turn))).output),
+        render(
+          (await run(convertJpeg, exif(marked, turn), { scaling: "fit" }))
+            .output,
+        ),
       ),
     );
     for (const [i, img] of views.entries()) {
@@ -600,3 +607,113 @@ void test(
     }
   },
 );
+
+/** Set the frame size of the fixture JPEG to `w` × `h` pixels. */
+function sized(w: number, h: number): Buffer {
+  const b = Buffer.from(jpeg);
+  b.writeUInt16BE(h, 7);
+  b.writeUInt16BE(w, 9);
+  return b;
+}
+
+/** Insert a JFIF APP0 segment with density unit `units` and densities `x`, `y`. */
+function jfif(image: Buffer, units: number, x: number, y = x): Buffer {
+  const seg = Buffer.alloc(18);
+  seg.writeUInt16BE(0xffe0, 0);
+  seg.writeUInt16BE(16, 2);
+  seg.write("JFIF\0", 4, "latin1");
+  seg.writeUInt16BE(0x0102, 9);
+  seg[11] = units;
+  seg.writeUInt16BE(x, 12);
+  seg.writeUInt16BE(y, 14);
+  return Buffer.concat([image.subarray(0, 2), seg, image.subarray(2)]);
+}
+
+/** Insert a big-endian Exif APP1 segment whose IFD0 holds X and Y resolution `dpi` in ResolutionUnit `unit`. */
+function exifDpi(image: Buffer, dpi: number, unit = 2): Buffer {
+  const tiff = Buffer.alloc(66);
+  tiff.write("MM", 0, "latin1");
+  tiff.writeUInt16BE(42, 2);
+  tiff.writeUInt32BE(8, 4);
+  tiff.writeUInt16BE(3, 8);
+  const entry = (i: number, tag: number, type: number, v: number) => {
+    const e = 10 + i * 12;
+    tiff.writeUInt16BE(tag, e);
+    tiff.writeUInt16BE(type, e + 2);
+    tiff.writeUInt32BE(1, e + 4);
+    if (type === 3) tiff.writeUInt16BE(v, e + 8);
+    else tiff.writeUInt32BE(v, e + 8);
+  };
+  entry(0, 0x011a, 5, 50);
+  entry(1, 0x011b, 5, 58);
+  entry(2, 0x0128, 3, unit);
+  for (const o of [50, 58]) {
+    tiff.writeUInt32BE(dpi * 10, o);
+    tiff.writeUInt32BE(10, o + 4);
+  }
+  const body = Buffer.concat([Buffer.from("Exif\0\0", "latin1"), tiff]);
+  const head = Buffer.alloc(4);
+  head.writeUInt16BE(0xffe1, 0);
+  head.writeUInt16BE(body.length + 2, 2);
+  return Buffer.concat([image.subarray(0, 2), head, body, image.subarray(2)]);
+}
+
+/** Convert a JPEG with `opts` and return the placement matrix of its first page. */
+async function scaled(input: Buffer, opts: Partial<JobSettings>) {
+  const r = await run(convertJpeg, input, opts);
+  assert.equal(r.result.kind, "ok");
+  return matrix(r.output);
+}
+
+const [a4w, a4h] = [pt(mediaList[0]!.x), pt(mediaList[0]!.y)];
+
+/** The matrix of an upright image of w × h points centered on the A4 page. */
+function centered(w: number, h: number): number[] {
+  return [w, 0, 0, h, (a4w - w) / 2, (a4h - h) / 2];
+}
+
+void test("a small JPEG prints at the size its JFIF or Exif resolution gives (print-scaling auto)", async () => {
+  const small = sized(600, 300);
+  const cases: [Buffer, number, number][] = [
+    [jfif(small, 1, 300), 144, 72],
+    [jfif(small, 2, 100), 600 * (72 / 254), 300 * (72 / 254)],
+    [jfif(small, 1, 300, 150), 144, 144],
+    [exifDpi(small, 150), 288, 144],
+    [exifDpi(small, 150, 3), 600 * (72 / 381), 300 * (72 / 381)],
+    [jfif(sized(300, 150), 0, 1), 300, 150],
+    [sized(300, 150), 300, 150],
+  ];
+  const got = await Promise.all(
+    cases.map(([input]) => scaled(input, { margin: 423 })),
+  );
+  got.forEach((m, i) => near(m, centered(cases[i]![1], cases[i]![2])));
+});
+
+void test("print-scaling fit, fill, none, auto-fit and fidelity follow PWG 5100.16", async () => {
+  const small = jfif(sized(600, 300), 1, 300);
+  const big = jfif(sized(720, 360), 1, 36);
+  const fit = (a4w - 2 * pt(423)) / 144;
+  const fill = a4h / 72;
+  const wide = (a4w - 2 * pt(423)) / 1440;
+  const cases: [Buffer, Partial<JobSettings>, number[]][] = [
+    [small, { scaling: "fit", margin: 423 }, centered(144 * fit, 72 * fit)],
+    [small, { scaling: "fill", margin: 423 }, centered(144 * fill, 72 * fill)],
+    [big, { scaling: "none", margin: 423 }, centered(1440, 720)],
+    [small, { scaling: "auto-fit", margin: 423 }, centered(144, 72)],
+    [big, { scaling: "auto-fit", margin: 0 }, centered(a4w, a4w / 2)],
+    [big, { scaling: "auto", margin: 423 }, centered(1440 * wide, 720 * wide)],
+    [big, { scaling: "auto", margin: 0 }, centered(a4h * 2, a4h)],
+    [
+      small,
+      { scaling: "auto", margin: 423, fidelity: true },
+      centered(144 * fit, 72 * fit),
+    ],
+    [
+      small,
+      { scaling: "auto", margin: 0, fidelity: true },
+      centered(144 * fill, 72 * fill),
+    ],
+  ];
+  const got = await Promise.all(cases.map(([input, o]) => scaled(input, o)));
+  got.forEach((m, i) => near(m, cases[i]![2]));
+});

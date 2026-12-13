@@ -24,6 +24,9 @@ export const formatNames: Readonly<Record<string, string>> = {
 
 export const resolutionDpi = 300;
 
+/** The print-scaling values of PWG 5100.16 section 6.2.2, all supported. */
+export const scalings = ["auto", "auto-fit", "fill", "fit", "none"] as const;
+
 /** Standard print margin in hundredths of millimetres; 0 means borderless. */
 export const margin = 423;
 
@@ -112,6 +115,7 @@ const jobCreationAttributes = [
   "print-color-mode",
   "print-content-optimize",
   "print-quality",
+  "print-scaling",
   "printer-resolution",
   "sides",
 ];
@@ -260,6 +264,8 @@ export function printerAttributes(
     attr.keyword("pdl-override-supported", "not-attempted"),
     attr.boolean("preferred-attributes-supported", false),
     attr.keyword("print-color-mode-default", "color"),
+    attr.keyword("print-scaling-default", "auto"),
+    attr.keyword("print-scaling-supported", ...scalings),
     attr.keyword("print-color-mode-supported", "auto", "color", "monochrome"),
     attr.keyword("print-content-optimize-default", "auto"),
     attr.keyword("print-content-optimize-supported", "auto"),
@@ -340,6 +346,8 @@ const jobTemplate = new Set([
   "print-content-optimize-supported",
   "print-quality-default",
   "print-quality-supported",
+  "print-scaling-default",
+  "print-scaling-supported",
   "printer-resolution-default",
   "printer-resolution-supported",
   "sides-default",

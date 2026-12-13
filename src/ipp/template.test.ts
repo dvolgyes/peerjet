@@ -295,3 +295,27 @@ await test("printer information attributes describe icons, supplies and preferen
       name,
     );
 });
+
+await test("print-scaling is advertised with all PWG 5100.16 values and applied", () => {
+  const supported = strs(find(attrs, "print-scaling-supported"));
+  assert.deepEqual(supported.toSorted(), [
+    "auto",
+    "auto-fit",
+    "fill",
+    "fit",
+    "none",
+  ]);
+  assert.equal(str(find(attrs, "print-scaling-default")), "auto");
+  assert.ok(
+    strs(find(attrs, "job-creation-attributes-supported")).includes(
+      "print-scaling",
+    ),
+  );
+  assert.equal(check().settings.scaling, "auto");
+  const fill = check(attr.keyword("print-scaling", "fill"));
+  assert.equal(fill.settings.scaling, "fill");
+  assert.equal(fill.unsupported.length, 0);
+  const bad = check(attr.keyword("print-scaling", "stretch"));
+  assert.equal(bad.settings.scaling, "auto");
+  assert.equal(bad.unsupported.length, 1);
+});

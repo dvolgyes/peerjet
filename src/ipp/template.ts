@@ -7,6 +7,7 @@ import {
   type Media,
   mediaList,
   resolutionDpi,
+  scalings,
   sidesList,
 } from "./printer.js";
 import {
@@ -25,6 +26,8 @@ const colorModes = ["color", "monochrome"] as const;
 type ColorMode = (typeof colorModes)[number];
 
 type Sides = (typeof sidesList)[number];
+
+type Scaling = (typeof scalings)[number];
 
 /** Job template values that apply to some pages of some documents. */
 interface Override {
@@ -47,6 +50,10 @@ export interface JobSettings {
   collate: boolean;
   sides: Sides;
   overrides?: Override[];
+  /** How an image document is scaled to the media (PWG 5100.16 section 6.2.2). */
+  scaling: Scaling;
+  /** The `ipp-attribute-fidelity` of the job creation request. */
+  fidelity: boolean;
 }
 
 /** Settings of a job created before a setting existed. */
@@ -71,6 +78,8 @@ export function isSettings(v: unknown): v is JobSettings {
     collate: isBool,
     sides: oneOf(sidesList),
     overrides: optional(listOf(isOverride)),
+    scaling: oneOf(scalings),
+    fidelity: isBool,
   });
 }
 
@@ -81,6 +90,8 @@ export const defaults = {
   color: "color",
   collate: true,
   sides: "one-sided",
+  scaling: "auto",
+  fidelity: false,
 } satisfies Partial<JobSettings>;
 
 /**
@@ -325,6 +336,13 @@ function apply(
         ok = single && v.tag === Tag.enum && (v.data === 3 || v.data === 4);
         settings.landscape = ok && v?.data === 4;
         break;
+      case "print-scaling": {
+        const k = single && v.tag === Tag.keyword ? v.data : undefined;
+        const m = scalings.find((x) => x === k);
+        if (m) settings.scaling = m;
+        ok = m !== undefined;
+        break;
+      }
       case "print-color-mode": {
         const c = single ? colorMode(v) : undefined;
         if (c) settings.color = c;
