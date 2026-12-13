@@ -19,6 +19,7 @@ The command writes the printer URI, `ipp://127.0.0.1:8631/ipp/print`, to stdout.
 | `--spool <dir>` | `./spool` | Output directory |
 | `--formats <list>` | `pdf,pwg,jpeg` | Accepted and advertised input formats |
 | `--advertise-host <host>` | listen address | Host name in the printer URI |
+| `--advertise` | off | Announce the printer over DNS-SD (mDNS); needs `--host 0.0.0.0` or `--host ::` |
 | `--debug` | off | Log each IPP request |
 
 Each completed job becomes `spool/0001.pdf`, `spool/0002.pdf` and so on. A job number is never used twice, also after a
@@ -88,7 +89,10 @@ lpadmin -p VirtualPDF -E -v ipp://127.0.0.1:8631/ipp/print -m everywhere
 
 ## Known limitations
 
-- No mDNS discovery: register the printer with its URI.
+- `--advertise` announces `_ipp._tcp` with the `_print` subtype and the PWG 5100.14 TXT keys. It does not announce
+  `_printer._tcp` with port 0 or a LOC record, which PWG 5100.14 requires. The address records name every network
+  address of the host, so the server must listen on all of them. When the service name is already in use, the mDNS
+  library writes an error to stdout, and PeerJet logs a warning.
 - No TLS and no authentication: keep the default `127.0.0.1` listen address.
 - One document per job; A4 and Letter only.
 - An encrypted PDF is stored unchanged, so copies, page ranges and monochrome do not apply to it. The job state message

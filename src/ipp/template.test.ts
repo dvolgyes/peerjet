@@ -335,3 +335,26 @@ await test("orientation-requested portrait, landscape and none are recorded; abs
   assert.equal(bad.settings.orientation, undefined);
   assert.equal(bad.unsupported.length, 1);
 });
+
+await test("printer-dns-sd-name is reported only when the printer is advertised", () => {
+  const status = {
+    accepting: true,
+    processing: false,
+    queued: 0,
+    started: new Date(0),
+    free: 40,
+  };
+  const base = {
+    name: "Test",
+    uri: "ipp://127.0.0.1:8631/ipp/print",
+    formats: ["application/pdf"],
+    defaultMedia: a4,
+  };
+  assert.equal(find(attrs, "printer-dns-sd-name"), undefined);
+  const named = printerAttributes(
+    { ...base, dnsSdName: "Test" },
+    status,
+    new Date(0),
+  );
+  assert.equal(str(find(named, "printer-dns-sd-name")), "Test");
+});

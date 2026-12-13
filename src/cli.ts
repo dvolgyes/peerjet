@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { Command, InvalidArgumentError } from "commander";
 
+import { wildcard } from "./dnssd.js";
 import { formatNames } from "./ipp/printer.js";
 import { safe } from "./ipp/strings.js";
 import { stderrLog } from "./log.js";
@@ -57,6 +58,7 @@ interface Options {
   spool: string;
   formats: string[];
   advertiseHost?: string;
+  advertise: boolean;
   debug: boolean;
 }
 
@@ -78,8 +80,17 @@ export function program(): Command {
       parseFormats("pdf,pwg,jpeg"),
     )
     .option("--advertise-host <host>", "host name to put in the printer URI")
+    .option(
+      "--advertise",
+      "announce the printer over DNS-SD (mDNS); needs --host 0.0.0.0 or ::",
+      false,
+    )
     .option("--debug", "log protocol details to stderr", false)
-    .action(async (o: Options) => {
+    .action(async (o: Options, cmd: Command) => {
+      if (o.advertise && !wildcard(o.host))
+        cmd.error(
+          "error: --advertise announces every network address of this host; use --host 0.0.0.0 or --host ::",
+        );
       const log = stderrLog(o.debug);
       const printer = await startPrinter({
         name: o.name,
@@ -88,6 +99,7 @@ export function program(): Command {
         spool: o.spool,
         formats: o.formats,
         log,
+        advertise: o.advertise,
         ...(o.advertiseHost ? { advertiseHost: o.advertiseHost } : {}),
       });
       log.info(

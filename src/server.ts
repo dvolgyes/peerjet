@@ -12,6 +12,7 @@ import { type Body, type Context, handle } from "./ipp/operations.js";
 import { attr } from "./ipp/attrs.js";
 import { icons, type Media, mediaList } from "./ipp/printer.js";
 import { conform } from "./ipp/strings.js";
+import { advertise, instance, localHost, wildcard } from "./dnssd.js";
 import { iconPng } from "./icon.js";
 import { type Completed, Jobs } from "./jobs.js";
 import type { Log } from "./log.js";
@@ -22,6 +23,8 @@ export interface ServerOptions {
   host: string;
   port: number;
   advertiseHost?: string;
+  /** Announce the printer over DNS-SD; `host` must then be a wildcard address. */
+  advertise?: boolean;
   spool: string;
   formats: readonly string[];
   log: Log;
@@ -49,8 +52,8 @@ function trace(error: unknown): string {
 
 function printerUri(o: ServerOptions, port: number): string {
   let host = o.advertiseHost ?? o.host;
-  if (!o.advertiseHost && (host === "0.0.0.0" || host === "::")) {
-    host = hostname();
+  if (!o.advertiseHost && wildcard(host)) {
+    host = o.advertise ? localHost() : hostname();
     o.log.warn(
       `listening on all interfaces; advertising host name ${host} (use --advertise-host to change)`,
     );
@@ -295,13 +298,19 @@ export async function startPrinter(o: ServerOptions): Promise<Printer> {
     throw new Error("server is not listening on a TCP port");
   const port = bound.port;
   const uri = printerUri(o, port);
+  const cfg = {
+    name: o.name,
+    uri,
+    formats: o.formats,
+    defaultMedia: o.defaultMedia ?? mediaList[0]!,
+  };
+  const dnsSdName = o.advertise ? instance(o.name) : undefined;
+  const advert =
+    dnsSdName === undefined
+      ? undefined
+      : advertise({ ...cfg, dnsSdName }, port, o.host === "::", o.log);
   ctxRef.ctx = {
-    cfg: {
-      name: o.name,
-      uri,
-      formats: o.formats,
-      defaultMedia: o.defaultMedia ?? mediaList[0]!,
-    },
+    cfg: { ...cfg, ...(dnsSdName === undefined ? {} : { dnsSdName }) },
     jobs,
     started: new Date(),
     log: o.log,
@@ -311,10 +320,12 @@ export async function startPrinter(o: ServerOptions): Promise<Printer> {
     uri,
     jobs,
     spool,
-    close: () =>
-      new Promise<void>((ok) => {
+    close: async () => {
+      await advert?.close();
+      await new Promise<void>((ok) => {
         server.close(() => ok());
         server.closeAllConnections();
-      }),
+      });
+    },
   };
 }

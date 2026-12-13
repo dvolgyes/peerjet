@@ -36,3 +36,16 @@ await test("--name with a control character or over 127 octets is refused", () =
     assert.match(r.stderr, /--name/);
   }
 });
+
+await test("--advertise without a wildcard --host is refused", () => {
+  const bin = fileURLToPath(new URL("bin.js", import.meta.url));
+  for (const host of [[], ["--host", "127.0.0.1"], ["--host", "::1"]]) {
+    const r = spawnSync(
+      process.execPath,
+      [bin, "--port", "0", "--advertise", ...host],
+      { encoding: "utf8", timeout: 10_000 },
+    );
+    assert.equal(r.status, 1, host.join(" "));
+    assert.match(r.stderr, /--advertise .*--host 0\.0\.0\.0/);
+  }
+});

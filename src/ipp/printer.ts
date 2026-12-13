@@ -35,6 +35,8 @@ export const margin = 423;
 
 export const maxCopies = 999;
 
+export const makeModel = "PeerJet Virtual PDF Printer";
+
 export const sidesList = [
   "one-sided",
   "two-sided-long-edge",
@@ -47,6 +49,8 @@ export interface PrinterConfig {
   uri: string;
   formats: readonly string[];
   defaultMedia: Media;
+  /** The DNS-SD service instance name, when the printer is advertised. */
+  dnsSdName?: string;
 }
 
 /** Live printer status reported in printer description attributes. */
@@ -60,7 +64,7 @@ export interface PrinterStatus {
 }
 
 /** Return a stable UUID URN derived from the printer name and URI. */
-function printerUuid(cfg: PrinterConfig): string {
+export function printerUuid(cfg: PrinterConfig): string {
   const h = createHash("sha256")
     .update(`${cfg.name}\n${cfg.uri}`)
     .digest("hex");
@@ -280,13 +284,14 @@ export function printerAttributes(
     attr.integer("printer-config-change-time", 1),
     attr.date("printer-current-time", now),
     attr.text("printer-device-id", deviceId(cfg)),
+    ...(cfg.dnsSdName ? [attr.name("printer-dns-sd-name", cfg.dnsSdName)] : []),
     attr.outOfBand("printer-geo-location", Tag.unknown),
     attr.keyword("printer-get-attributes-supported", "document-format"),
     attr.uri("printer-icons", ...icons.map((i) => new URL(i.path, more).href)),
     attr.text("printer-info", cfg.name),
     attr.boolean("printer-is-accepting-jobs", status.accepting),
     attr.text("printer-location", ""),
-    attr.text("printer-make-and-model", "PeerJet Virtual PDF Printer"),
+    attr.text("printer-make-and-model", makeModel),
     attr.uri("printer-more-info", more),
     attr.name("printer-name", cfg.name),
     attr.text("printer-organization", ""),
