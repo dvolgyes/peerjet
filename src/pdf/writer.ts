@@ -1,4 +1,5 @@
-import { type FileHandle, open } from "node:fs/promises";
+import { latin1 } from "./bytes.js";
+import type { Sink } from "./sink.js";
 
 /** One page that shows a single image, all lengths in PDF points. */
 export interface ImagePage {
@@ -8,7 +9,7 @@ export interface ImagePage {
   bits: number;
   filter: "FlateDecode" | "DCTDecode";
   decode?: readonly number[];
-  data: Buffer;
+  data: Uint8Array;
   pageWidth: number;
   pageHeight: number;
   /** The `cm` matrix that maps the image unit square onto the page. */
@@ -16,7 +17,7 @@ export interface ImagePage {
   /** Remove color from the rendered page with a luminosity-keeping blend. */
   gray?: boolean;
   /** An ICC profile for the image data; `colorSpace` becomes its alternate. */
-  icc?: Buffer;
+  icc?: Uint8Array;
 }
 
 const channels = { DeviceGray: 1, DeviceRGB: 3, DeviceCMYK: 4 } as const;
@@ -26,7 +27,7 @@ function n(v: number): string {
 }
 
 /**
- * Minimal PDF writer that streams image pages to a file.
+ * Minimal PDF writer that streams image pages to a sink.
  *
  * Memory holds one page at a time; the page objects, page tree, catalog and cross-reference table come last,
  * so copies share the image and content streams of their source page.
@@ -42,16 +43,16 @@ export class PdfWriter {
   private blend = 0;
   private pos = 0;
 
-  private readonly fh: FileHandle;
+  private readonly sink: Sink;
 
-  private constructor(fh: FileHandle) {
-    this.fh = fh;
+  private constructor(sink: Sink) {
+    this.sink = sink;
   }
 
-  /** Create a new PDF file at `path`; fails when the file exists. */
-  static async create(path: string): Promise<PdfWriter> {
-    const w = new PdfWriter(await open(path, "wx"));
-    await w.write(Buffer.from("%PDF-1.5\n%âãÏÓ\n", "latin1"));
+  /** Start a PDF document in `sink`. */
+  static async create(sink: Sink): Promise<PdfWriter> {
+    const w = new PdfWriter(sink);
+    await w.write(latin1("%PDF-1.5\n%âãÏÓ\n"));
     return w;
   }
 
@@ -60,19 +61,19 @@ export class PdfWriter {
     return this.sheets.length;
   }
 
-  private async write(buf: Buffer): Promise<void> {
-    await this.fh.writeFile(buf);
+  private async write(buf: Uint8Array): Promise<void> {
+    await this.sink.write(buf);
     this.pos += buf.length;
   }
 
   /** Lay out objects without streams as one block that starts at the current position. */
-  private block(objs: readonly (readonly [number, string])[]): Buffer {
+  private block(objs: readonly (readonly [number, string])[]): Uint8Array {
     let text = "";
     for (const [num, dict] of objs) {
       this.offsets[num] = this.pos + text.length;
       text += `${num} 0 obj\n${dict}\nendobj\n`;
     }
-    return Buffer.from(text, "latin1");
+    return latin1(text);
   }
 
   private alloc(): number {
@@ -83,13 +84,13 @@ export class PdfWriter {
   private async object(
     num: number,
     dict: string,
-    stream?: Buffer,
+    stream?: Uint8Array,
   ): Promise<void> {
     if (!stream) return this.write(this.block([[num, dict]]));
     this.offsets[num] = this.pos;
-    await this.write(Buffer.from(`${num} 0 obj\n${dict}\nstream\n`, "latin1"));
+    await this.write(latin1(`${num} 0 obj\n${dict}\nstream\n`));
     await this.write(stream);
-    await this.write(Buffer.from("\nendstream\nendobj\n", "latin1"));
+    await this.write(latin1("\nendstream\nendobj\n"));
   }
 
   /** Append a page that shows one image. */
@@ -115,9 +116,8 @@ export class PdfWriter {
     );
     const draw = `q ${p.matrix.map((v) => n(v)).join(" ")} cm /Im0 Do Q`;
     const area = `0 0 ${n(p.pageWidth)} ${n(p.pageHeight)} re f`;
-    const ops = Buffer.from(
+    const ops = latin1(
       p.gray ? `q 1 g ${area} Q ${draw} q /Gray gs 0.5 g ${area} Q` : draw,
-      "latin1",
     );
     if (p.gray && this.blend === 0) {
       this.blend = this.alloc();
@@ -133,7 +133,7 @@ export class PdfWriter {
   }
 
   /**
-   * Write the pages in `order`, given as indexes of added pages, and the trailer; flush the file to disk and close it.
+   * Write the pages in `order`, given as indexes of added pages, and the trailer, and finish the sink.
    *
    * Returns the number of pages in the file.
    */
@@ -162,19 +162,17 @@ export class PdfWriter {
       .map((o) => `${String(o).padStart(10, "0")} 00000 n \n`);
     const size = this.offsets.length;
     await this.write(
-      Buffer.from(
+      latin1(
         `xref\n0 ${size}\n0000000000 65535 f \n${rows.join("")}` +
           `trailer\n<< /Size ${size} /Root 1 0 R >>\nstartxref\n${start}\n%%EOF\n`,
-        "latin1",
       ),
     );
-    await this.fh.sync();
-    await this.fh.close();
+    await this.sink.finish();
     return pages.length;
   }
 
-  /** Close the file without completing it. */
-  async close(): Promise<void> {
-    await this.fh.close().catch(() => undefined);
+  /** Give up the document without completing it. */
+  async abort(): Promise<void> {
+    await this.sink.abort();
   }
 }

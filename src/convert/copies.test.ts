@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
+import { crc32, deflateSync } from "node:zlib";
 
 import {
   degrees,
+  decodePDFRawStream,
   PDFArray,
   PDFDict,
   PDFDocument,
@@ -18,9 +20,12 @@ import {
 
 import { mediaList } from "../ipp/printer.js";
 import { defaults, type JobSettings } from "../ipp/template.js";
+import { memory } from "../pdf/sink.js";
+import { file } from "./file.js";
 import { convertJpeg } from "./jpeg.js";
 import { convertPdf } from "./pdf.js";
-import { convertPwg } from "./pwg.js";
+import { convertPng } from "./png.js";
+import { convertPwg as pwgFile } from "./pwg.js";
 import type { Converted, Task } from "./types.js";
 
 let dir = "";
@@ -37,23 +42,31 @@ function pt(hmm: number): number {
   return (hmm / 2540) * 72;
 }
 
-async function run(
-  convert: (t: Task) => Promise<Converted>,
-  input: Buffer,
-  opts: Partial<JobSettings> = {},
-) {
-  seq += 1;
-  const src = join(dir, `${seq}.in`);
-  const output = join(dir, `${seq}.pdf`);
-  await writeFile(src, input);
-  const result = await convert({
-    input: src,
+function task(opts: Partial<JobSettings>, output: Task["output"]): Task {
+  return {
     output,
     settings: { ...defaults, media: mediaList[0]!, ...opts },
     signal: new AbortController().signal,
     limits: { maxPages: 10, maxPageBytes: 1 << 20, maxOutputPages: 20 },
-  });
+  };
+}
+
+async function run(
+  convert: (t: Task, data: Uint8Array) => Promise<Converted>,
+  input: Buffer,
+  opts: Partial<JobSettings> = {},
+) {
+  seq += 1;
+  const output = join(dir, `${seq}.pdf`);
+  const result = await convert(task(opts, file(output)), input);
   return { result, output };
+}
+
+/** Run the streaming PWG converter on `data` written to a spool file. */
+async function convertPwg(t: Task, data: Uint8Array): Promise<Converted> {
+  const input = join(dir, `${seq}.pwg`);
+  await writeFile(input, data);
+  return pwgFile(t, input);
 }
 
 const ident = PDFName.of("Ident");
@@ -1004,4 +1017,181 @@ void test("a PDF whose pages have the media size stays byte-identical unless fid
   const strict = await run(convertPdf, pdf, { fidelity: true, margin: 423 });
   const k = (a4w - 2 * pt(423)) / 595;
   near((await frames(strict.output))[0]!.slice(0, 1), [k]);
+});
+
+const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+
+function chunk(type: string, data: Buffer): Buffer {
+  const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
+  const size = Buffer.alloc(4);
+  size.writeUInt32BE(data.length);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(body));
+  return Buffer.concat([size, body, crc]);
+}
+
+/**
+ * Build an 8-bit PNG of w × h pixels that all have the samples of `pixel`; one to four samples give gray, gray and
+ * alpha, RGB, or RGB and alpha.
+ *
+ * `ppm` adds a pHYs chunk in pixels per metre; `raw` replaces the filtered image data before compression.
+ */
+function png(
+  w: number,
+  h: number,
+  {
+    pixel = [255, 0, 0],
+    ppm,
+    raw,
+  }: { pixel?: number[]; ppm?: number; raw?: Buffer } = {},
+): Buffer {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8;
+  ihdr[9] = [0, 4, 2, 6][pixel.length - 1]!;
+  const row = Buffer.from([
+    0,
+    ...Array.from({ length: w }, () => pixel).flat(),
+  ]);
+  const data = raw ?? Buffer.concat(Array.from({ length: h }, () => row));
+  const phys = Buffer.alloc(9);
+  phys.writeUInt32BE(ppm ?? 0, 0);
+  phys.writeUInt32BE(ppm ?? 0, 4);
+  phys[8] = 1;
+  return Buffer.concat([
+    pngSignature,
+    chunk("IHDR", ihdr),
+    ...(ppm ? [chunk("pHYs", phys)] : []),
+    chunk("IDAT", deflateSync(data)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+/** Return the matrix that draws the image on the first page of the PDF in `bytes`. */
+async function drawn(bytes: Uint8Array): Promise<number[]> {
+  const doc = await PDFDocument.load(bytes);
+  const ctx = doc.context;
+  const c = ctx.lookup(doc.getPage(0).node.Contents());
+  const parts =
+    c instanceof PDFArray ? c.asArray().map((r) => ctx.lookup(r)) : [c];
+  const ops = parts
+    .map((s) => {
+      assert.ok(s instanceof PDFRawStream);
+      return Buffer.from(decodePDFRawStream(s).decode()).toString("latin1");
+    })
+    .join("\n");
+  const m = /(\S+) (\S+) (\S+) (\S+) (\S+) (\S+) cm\s+\/\S+ Do/.exec(ops);
+  assert.ok(m, ops);
+  return m.slice(1).map(Number);
+}
+
+void test("a PNG prints at its pHYs size, as print-scaling asks, and repeats per copy", async () => {
+  const dpi = 5669 * 0.0254;
+  const cases: [Buffer, Partial<JobSettings>, number[]][] = [
+    [png(300, 150), {}, centered(300, 150)],
+    [
+      png(300, 150, { ppm: 5669 }),
+      {},
+      centered((300 * 72) / dpi, (150 * 72) / dpi),
+    ],
+    [
+      png(60, 30, { pixel: [9, 200] }),
+      { scaling: "fit", margin: 423 },
+      centered(a4w - 2 * pt(423), (a4w - 2 * pt(423)) / 2),
+    ],
+    [
+      png(4000, 50, { pixel: [1, 2, 3, 4] }),
+      { scaling: "fit" },
+      centered(a4w, (50 * a4w) / 4000),
+    ],
+  ];
+  await Promise.all(
+    cases.map(async ([input, opts, want]) => {
+      const r = await run(convertPng, input, {
+        orientation: 3,
+        copies: 2,
+        ...opts,
+      });
+      assert.deepEqual(r.result, {
+        kind: "ok",
+        pages: 2,
+        sheets: 2,
+        format: "image/png",
+      });
+      const out = await readFile(r.output);
+      assert.equal((await PDFDocument.load(out)).getPageCount(), 2);
+      near(await drawn(out), want);
+    }),
+  );
+});
+
+void test("without orientation-requested a PNG page turns to match the image shape", async () => {
+  const [w, h] = [Math.round(a4w), Math.round(a4h)];
+  const cases: [Buffer, Partial<JobSettings>, [number, number]][] = [
+    [png(300, 150), {}, [h, w]],
+    [png(150, 300), {}, [w, h]],
+    [png(300, 150), { orientation: 3 }, [w, h]],
+    [png(150, 300), { orientation: 4 }, [h, w]],
+  ];
+  await Promise.all(
+    cases.map(async ([input, opts, size]) => {
+      const r = await run(convertPng, input, opts);
+      assert.equal(r.result.kind, "ok");
+      assert.deepEqual(await pageSize(r.output), size);
+    }),
+  );
+});
+
+void test(
+  "a monochrome PNG page renders without color",
+  { skip: !poppler },
+  async () => {
+    const red = png(40, 40);
+    for (const c of await chroma((await run(convertPng, red)).output))
+      assert.ok(c > 100, `control ${c}`);
+    const mono = await run(convertPng, red, { color: "monochrome" });
+    for (const c of await chroma(mono.output)) assert.ok(c <= 2, `mono ${c}`);
+  },
+);
+
+void test("a malformed, oversized or inflating PNG is a format error and writes no file", async () => {
+  const bad = png(4, 2);
+  bad[12] = 0x58;
+  const depth = png(4, 2);
+  depth[24] = 3;
+  const garbage = png(4, 2);
+  garbage.write("xxxx", 49, "latin1");
+  const kind = png(4, 2, { raw: Buffer.alloc(1 << 20) });
+  kind[25] = 7;
+  const cases: [Buffer, RegExp][] = [
+    [Buffer.from("GIF89a"), /signature/],
+    [png(4, 2).subarray(0, 40), /truncated/],
+    [bad, /header chunk/],
+    [depth, /bit depth or color type/],
+    [kind, /bit depth or color type/],
+    [png(0, 2), /dimensions/],
+    [png(2000, 2000, { raw: Buffer.alloc(8) }), /too large/],
+    [png(4, 2, { raw: Buffer.alloc(1 << 20) }), /larger than the image/],
+    [garbage, /corrupt/],
+  ];
+  await Promise.all(
+    cases.map(async ([input, message]) => {
+      const r = await run(convertPng, input);
+      assert.ok(r.result.kind === "error", message.source);
+      assert.equal(r.result.reason, "document-format-error");
+      assert.match(r.result.message, message);
+      await assert.rejects(stat(r.output), { code: "ENOENT" });
+    }),
+  );
+});
+
+void test("a conversion into memory gives the PDF bytes", async () => {
+  const out = memory();
+  const r = await convertPng(task({ copies: 3 }, out), png(30, 20));
+  assert.equal(r.kind === "ok" && r.pages, 3);
+  assert.equal((await PDFDocument.load(out.bytes())).getPageCount(), 3);
+  const jpg = memory();
+  await convertJpeg(task({}, jpg), jpeg);
+  assert.equal((await PDFDocument.load(jpg.bytes())).getPageCount(), 1);
 });

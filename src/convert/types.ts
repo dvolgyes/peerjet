@@ -1,4 +1,5 @@
 import type { JobSettings } from "../ipp/template.js";
+import type { Sink } from "../pdf/sink.js";
 
 /** Resource limits that a conversion enforces while it runs. */
 export interface Limits {
@@ -7,10 +8,9 @@ export interface Limits {
   maxOutputPages: number;
 }
 
-/** Input of one conversion: a spooled document and the file to create. */
+/** One conversion: the job settings and the sink that receives the PDF. */
 export interface Task {
-  input: string;
-  output: string;
+  output: Sink;
   settings: JobSettings;
   signal: AbortSignal;
   limits: Limits;

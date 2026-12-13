@@ -253,9 +253,9 @@ async function writePages(
 }
 /* oxlint-enable no-await-in-loop */
 
-/** Decode a PWG raster stream page by page into an image-only PDF. */
-export async function convertPwg(t: Task): Promise<Converted> {
-  const fh = await open(t.input, "r");
+/** Decode the PWG raster stream in the file at `input` page by page into an image-only PDF. */
+export async function convertPwg(t: Task, input: string): Promise<Converted> {
+  const fh = await open(input, "r");
   let pdf: PdfWriter | undefined;
   try {
     const r = new Reader(fh);
@@ -278,7 +278,7 @@ export async function convertPwg(t: Task): Promise<Converted> {
     if (error instanceof Malformed) return formatError(error.message);
     throw error;
   } finally {
-    await pdf?.close();
+    await pdf?.abort();
     await fh.close();
   }
 }

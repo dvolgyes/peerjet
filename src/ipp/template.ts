@@ -6,12 +6,12 @@ import {
   maxCopies,
   type Media,
   mediaList,
-  mediaSlack,
   orientations,
   resolutionDpi,
   scalings,
   sidesList,
 } from "./printer.js";
+import { mediaSlack } from "../convert/media.js";
 import {
   type Check,
   isBool,

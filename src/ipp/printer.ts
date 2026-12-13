@@ -30,9 +30,6 @@ export const orientations = [3, 4, 7] as const;
 /** The print-scaling values of PWG 5100.16 section 6.2.2, all supported. */
 export const scalings = ["auto", "auto-fit", "fill", "fit", "none"] as const;
 
-/** Largest difference in hundredths of millimetres between two edges of the same media size. */
-export const mediaSlack = 100;
-
 /** Standard print margin in hundredths of millimetres; 0 means borderless. */
 export const margin = 423;
 

@@ -1,14 +1,23 @@
-import { open } from "node:fs/promises";
+import { open, readFile } from "node:fs/promises";
 
+import { file } from "./file.js";
 import { convertJpeg } from "./jpeg.js";
 import { convertPdf } from "./pdf.js";
 import { convertPwg } from "./pwg.js";
 import { type Converted, formatError, type Task } from "./types.js";
 
-const converters: Readonly<Record<string, (t: Task) => Promise<Converted>>> = {
-  "application/pdf": convertPdf,
+/** A conversion of a spooled file into a new output file. */
+interface FileTask extends Omit<Task, "output"> {
+  input: string;
+  output: string;
+}
+
+type Converter = (t: Task, input: string) => Promise<Converted>;
+
+const converters: Readonly<Record<string, Converter>> = {
+  "application/pdf": async (t, input) => convertPdf(t, await readFile(input)),
   "image/pwg-raster": convertPwg,
-  "image/jpeg": convertJpeg,
+  "image/jpeg": async (t, input) => convertJpeg(t, await readFile(input)),
 };
 
 /** Return the MIME type that the leading bytes of a document identify. */
@@ -39,7 +48,7 @@ async function readHead(path: string): Promise<Buffer> {
  * A declared format must match the content, and only `enabled` formats are converted.
  */
 export async function convert(
-  t: Task,
+  t: FileTask,
   declared: string,
   enabled: readonly string[],
 ): Promise<Converted> {
@@ -50,5 +59,7 @@ export async function convert(
   if (detected !== format)
     return formatError(`content does not match document-format ${format}`);
   const run = converters[format];
-  return run ? run(t) : formatError(`no converter for ${format}`);
+  if (!run) return formatError(`no converter for ${format}`);
+  const { input, output, ...rest } = t;
+  return run({ ...rest, output: file(output) }, input);
 }

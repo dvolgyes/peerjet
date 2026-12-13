@@ -8,6 +8,7 @@ import { PDFDocument, PDFRawStream } from "pdf-lib";
 
 import { mediaList } from "../ipp/printer.js";
 import { defaults, type JobSettings } from "../ipp/template.js";
+import { file } from "./file.js";
 import { convertPwg } from "./pwg.js";
 
 let dir = "";
@@ -45,13 +46,15 @@ async function run(
   const input = join(dir, `${name}.pwg`);
   const output = join(dir, `${name}.pdf`);
   await writeFile(input, raster);
-  const result = await convertPwg({
+  const result = await convertPwg(
+    {
+      output: file(output),
+      settings: { ...defaults, media: mediaList[0]!, ...opts },
+      signal: new AbortController().signal,
+      limits: { maxPages: 10, maxPageBytes: 1 << 20, maxOutputPages: 20 },
+    },
     input,
-    output,
-    settings: { ...defaults, media: mediaList[0]!, ...opts },
-    signal: new AbortController().signal,
-    limits: { maxPages: 10, maxPageBytes: 1 << 20, maxOutputPages: 20 },
-  });
+  );
   return { result, output };
 }
 

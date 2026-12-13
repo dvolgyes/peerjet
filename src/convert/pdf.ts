@@ -1,6 +1,3 @@
-import { constants } from "node:fs";
-import { copyFile, open, readFile } from "node:fs/promises";
-
 import {
   PDFArray,
   type PDFContext,
@@ -15,6 +12,7 @@ import {
 } from "pdf-lib";
 
 import type { JobSettings } from "../ipp/template.js";
+import { emit } from "../pdf/sink.js";
 import { mount } from "./media.js";
 import { gray, noPages, order, selected, sheets } from "./pages.js";
 import { type Converted, formatError, overLimit, type Task } from "./types.js";
@@ -43,15 +41,6 @@ async function load(bytes: Uint8Array): Promise<PDFDocument | string> {
     return error instanceof Error
       ? error.message.split("\n")[0]!
       : "unreadable PDF";
-  }
-}
-
-async function sync(path: string): Promise<void> {
-  const fh = await open(path, "r+");
-  try {
-    await fh.sync();
-  } finally {
-    await fh.close();
   }
 }
 
@@ -288,7 +277,7 @@ function exclude(doc: PDFDocument, pages: readonly PDFPage[]): void {
   sweep(doc);
 }
 
-/** Rebuild the page tree as a flat list in output order, with gray pages and only the selected pages. */
+/** Place the selected pages on the job media and arrange them; see `arrange`. */
 function layout(doc: PDFDocument, s: JobSettings, picked: number[]): void {
   const pages = doc.getPages();
   for (const p of pages)
@@ -297,6 +286,20 @@ function layout(doc: PDFDocument, s: JobSettings, picked: number[]): void {
       if (v) p.node.set(k, v);
     }
   for (const n of picked) fit(doc.context, pages[n - 1]!, s);
+  arrange(doc, s, picked);
+}
+
+/**
+ * Rebuild the page tree as a flat list in output order, with gray pages and only the `picked` pages, counted from 1.
+ *
+ * Every page must hold its inheritable attributes itself.
+ */
+export function arrange(
+  doc: PDFDocument,
+  s: JobSettings,
+  picked: number[],
+): void {
+  const pages = doc.getPages();
   const grays = picked.filter((n) => gray(s, n));
   if (grays.length > 0) {
     const g = new Grayer(doc);
@@ -346,13 +349,16 @@ function unapplied(
 }
 
 /**
- * Validate a PDF and write the selected pages of the job copies to the output file.
+ * Validate a PDF and write the selected pages of the job copies to the output sink.
  *
  * Without page selection, copies or gray pages the original bytes stay unchanged.
  * An encrypted PDF cannot be rewritten without its key, so it is written once, unchanged.
  */
-export async function convertPdf(t: Task): Promise<Converted> {
-  const doc = await load(await readFile(t.input));
+export async function convertPdf(
+  t: Task,
+  data: Uint8Array,
+): Promise<Converted> {
+  const doc = await load(data);
   t.signal.throwIfAborted();
   if (typeof doc === "string") return formatError(`invalid PDF: ${doc}`);
   const s = t.settings;
@@ -375,19 +381,13 @@ export async function convertPdf(t: Task): Promise<Converted> {
       !scaled &&
       !picked.some((n) => gray(s, n)));
   if (plain) {
-    await copyFile(t.input, t.output, constants.COPYFILE_EXCL);
+    await emit(t.output, data);
   } else {
     layout(doc, s, picked);
     const bytes = await doc.save();
     t.signal.throwIfAborted();
-    const fh = await open(t.output, "wx");
-    try {
-      await fh.writeFile(bytes);
-    } finally {
-      await fh.close();
-    }
+    await emit(t.output, bytes);
   }
-  await sync(t.output);
   const note = locked ? unapplied(s, picked.length, count, scaled) : undefined;
   return {
     kind: "ok",

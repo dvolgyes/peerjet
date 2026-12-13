@@ -1,5 +1,7 @@
-import { mediaSlack } from "../ipp/printer.js";
 import type { JobSettings } from "../ipp/template.js";
+
+/** Largest difference in hundredths of millimetres between two edges of the same media size. */
+export const mediaSlack = 100;
 
 /** Where a document page goes on the job media. */
 export interface Position {
@@ -48,7 +50,7 @@ function scale(
 }
 
 /** Return the position that centers a document of w × h points on the media, landscape media when `wide`. */
-export function position(
+function position(
   s: JobSettings,
   [w, h]: [number, number],
   wide: boolean,
@@ -56,6 +58,16 @@ export function position(
   const [pw, ph] = sheet(s, wide);
   const k = scale(s, [w, h], [pw, ph]);
   return { size: [pw, ph], k, at: [(pw - w * k) / 2, (ph - h * k) / 2] };
+}
+
+/**
+ * Return the position of an image of w × h points on the media.
+ *
+ * Without `orientation-requested` the media is landscape when the image is wider than it is tall.
+ */
+export function picture(s: JobSettings, [w, h]: [number, number]): Position {
+  const o = s.orientation;
+  return position(s, [w, h], o === 4 || (o === undefined && w > h));
 }
 
 /**

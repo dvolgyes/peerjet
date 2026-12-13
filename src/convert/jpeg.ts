@@ -1,7 +1,6 @@
-import { readFile } from "node:fs/promises";
-
+import { concat, text, view } from "../pdf/bytes.js";
 import { PdfWriter } from "../pdf/writer.js";
-import { position } from "./media.js";
+import { picture } from "./media.js";
 import { chosen, gray, noPages, order, sheets } from "./pages.js";
 import { type Converted, formatError, overLimit, type Task } from "./types.js";
 
@@ -14,7 +13,7 @@ interface Frame {
   /** Horizontal and vertical pixels per inch from JFIF or Exif; absent when the stream gives none. */
   dpi?: [number, number];
   /** The embedded ICC profile, when it is complete and matches the components. */
-  icc?: Buffer;
+  icc?: Uint8Array;
 }
 
 /** Exif data that placement uses. */
@@ -25,7 +24,7 @@ interface Exif {
 
 type Matrix = [number, number, number, number, number, number];
 
-const iccTag = Buffer.from("ICC_PROFILE\0", "latin1");
+const iccTag = "ICC_PROFILE\0";
 
 /** The ICC color space signature for each supported component count. */
 const iccSpace: Record<number, string> = { 1: "GRAY", 3: "RGB " };
@@ -47,15 +46,15 @@ function sane(dpi: number): boolean {
  * Returns `undefined` for an APP1 segment that is not Exif. Malformed Exif gives orientation 1 and no resolution; an
  * invalid tag value counts as absent.
  */
-function exif(app1: Buffer): Exif | undefined {
-  if (app1.length < 14 || app1.toString("latin1", 0, 6) !== "Exif\0\0")
-    return undefined;
+function exif(app1: Uint8Array): Exif | undefined {
+  if (app1.length < 14 || text(app1, 0, 6) !== "Exif\0\0") return undefined;
   const tiff = app1.subarray(6);
-  const endian = tiff.toString("latin1", 0, 2);
+  const endian = text(tiff, 0, 2);
   if (endian !== "II" && endian !== "MM") return { turn: 1 };
   const le = endian === "II";
-  const u16 = (o: number) => (le ? tiff.readUInt16LE(o) : tiff.readUInt16BE(o));
-  const u32 = (o: number) => (le ? tiff.readUInt32LE(o) : tiff.readUInt32BE(o));
+  const v = view(tiff);
+  const u16 = (o: number) => v.getUint16(o, le);
+  const u32 = (o: number) => v.getUint32(o, le);
   if (u16(2) !== 42) return { turn: 1 };
   const ifd = u32(4);
   if (ifd + 2 > tiff.length) return { turn: 1 };
@@ -82,15 +81,12 @@ function exif(app1: Buffer): Exif | undefined {
 }
 
 /** Read the pixel density of a JFIF APP0 segment payload; undefined without an absolute unit. */
-function jfif(app0: Buffer): [number, number] | undefined {
-  if (app0.length < 12 || app0.toString("latin1", 0, 5) !== "JFIF\0")
-    return undefined;
+function jfif(app0: Uint8Array): [number, number] | undefined {
+  if (app0.length < 12 || text(app0, 0, 5) !== "JFIF\0") return undefined;
   const per = { 1: 1, 2: 2.54 }[app0[7]!];
   if (per === undefined) return undefined;
-  const dpi: [number, number] = [
-    app0.readUInt16BE(8) * per,
-    app0.readUInt16BE(10) * per,
-  ];
+  const v = view(app0);
+  const dpi: [number, number] = [v.getUint16(8) * per, v.getUint16(10) * per];
   return dpi.every(sane) ? dpi : undefined;
 }
 
@@ -139,30 +135,31 @@ function place(
  * and the joined profile has the declared size, the `acsp` signature and the color space of `components`.
  */
 function profile(
-  chunks: readonly Buffer[],
+  chunks: readonly Uint8Array[],
   components: number,
-): Buffer | undefined {
+): Uint8Array | undefined {
   const count = chunks[0]?.[13];
   if (!count || chunks.length !== count) return undefined;
-  const parts: Buffer[] = [];
+  const parts: Uint8Array[] = [];
   for (const c of chunks) {
     const seq = c[12]!;
     if (c[13] !== count || seq < 1 || seq > count || parts[seq - 1])
       return undefined;
     parts[seq - 1] = c.subarray(14);
   }
-  const p = Buffer.concat(parts);
-  if (p.length < 128 || p.readUInt32BE(0) !== p.length) return undefined;
-  if (p.toString("latin1", 36, 40) !== "acsp") return undefined;
-  return p.toString("latin1", 16, 20) === iccSpace[components] ? p : undefined;
+  const p = concat(parts);
+  if (p.length < 128 || view(p).getUint32(0) !== p.length) return undefined;
+  if (text(p, 36, 40) !== "acsp") return undefined;
+  return text(p, 16, 20) === iccSpace[components] ? p : undefined;
 }
 
-function jpegFrame(b: Buffer): Frame | string {
+function jpegFrame(b: Uint8Array): Frame | string {
   if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8)
     return "missing JPEG start-of-image marker";
+  const v = view(b);
   let meta: Exif | undefined;
   let density: [number, number] | undefined;
-  const chunks: Buffer[] = [];
+  const chunks: Uint8Array[] = [];
   let pos = 2;
   while (pos + 4 <= b.length) {
     if (b[pos] !== 0xff) return "corrupt JPEG marker sequence";
@@ -177,12 +174,12 @@ function jpegFrame(b: Buffer): Frame | string {
     }
     if (marker === 0xda || marker === 0xd9)
       return "JPEG scan data before a frame header";
-    const len = b.readUInt16BE(pos + 2);
+    const len = v.getUint16(pos + 2);
     if (len < 2) return "corrupt JPEG segment length";
     const payload = b.subarray(pos + 4, pos + 2 + len);
     if (marker === 0xe0) density ??= jfif(payload);
     if (marker === 0xe1) meta ??= exif(payload);
-    if (marker === 0xe2 && payload.subarray(0, 12).equals(iccTag))
+    if (marker === 0xe2 && text(payload, 0, 12) === iccTag)
       chunks.push(payload);
     if (
       marker >= 0xc0 &&
@@ -197,8 +194,8 @@ function jpegFrame(b: Buffer): Frame | string {
       const components = b[pos + 9]!;
       const icc = profile(chunks, components);
       const frame = {
-        height: b.readUInt16BE(pos + 5),
-        width: b.readUInt16BE(pos + 7),
+        height: v.getUint16(pos + 5),
+        width: v.getUint16(pos + 7),
         components,
         turn: meta?.turn ?? 1,
         ...(dpi ? { dpi } : {}),
@@ -225,8 +222,10 @@ function jpegFrame(b: Buffer): Frame | string {
  * A monochrome color JPEG keeps its data; a blend on the page removes the color.
  * A complete embedded ICC profile that matches the components becomes the image color space.
  */
-export async function convertJpeg(t: Task): Promise<Converted> {
-  const data = await readFile(t.input);
+export async function convertJpeg(
+  t: Task,
+  data: Uint8Array,
+): Promise<Converted> {
   const frame = jpegFrame(data);
   if (typeof frame === "string") return formatError(frame);
   if (frame.width * frame.height * frame.components > t.limits.maxPageBytes)
@@ -237,13 +236,11 @@ export async function convertJpeg(t: Task): Promise<Converted> {
   const [xd, yd] = frame.dpi ?? [baseDpi, baseDpi];
   const [sw, sh] = [(frame.width * 72) / xd, (frame.height * 72) / yd];
   const [iw, ih] = frame.turn >= 5 ? [sh, sw] : [sw, sh];
-  const o = t.settings.orientation;
-  const wide = o === 4 || (o === undefined && iw > ih);
   const {
     size: [pw, ph],
     k,
     at: [x, y],
-  } = position(t.settings, [iw, ih], wide);
+  } = picture(t.settings, [iw, ih]);
   t.signal.throwIfAborted();
   const pdf = await PdfWriter.create(t.output);
   try {
@@ -268,7 +265,7 @@ export async function convertJpeg(t: Task): Promise<Converted> {
       format: "image/jpeg",
     };
   } catch (error) {
-    await pdf.close();
+    await pdf.abort();
     throw error;
   }
 }

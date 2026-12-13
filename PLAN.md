@@ -171,7 +171,7 @@ failed → aborted). The spool sink stays as `--spool DIR` for local use and tes
 | Boundary | Threat | Control | Check that fails without it |
 | -- | -- | -- | -- |
 | Code holder → printer | Unwanted prints (CLI prints with no popup) | Code secrecy as pfs ADR 0002; per-file and per-minute limits; stderr job log | Offers over each limit are refused |
-| Sender → station | Hostile or huge PDF/image | Size, page and held-byte limits before and during receive; pdf-lib checks; conversion off the UI thread | Oversized offer, extra bytes, 501-page PDF, malformed PDF |
+| Sender → station | Hostile or huge PDF/image | Size, page and held-byte limits before and during receive; pdf-lib checks; PNG pixel limit and bounded inflate; conversion off the UI thread | Oversized offer, extra bytes, 501-page PDF, malformed PDF, a PNG over the pixel limit or that inflates beyond its size |
 | Sender → station | Replay or double print after reconnect | `(token, file)` record | Re-offer after reconnect gets the old result, no second print |
 | Sender → sender | A sender poses as the station and receives other senders' files | Key-bound code (ADR 0002): a sender talks only to the peer whose verified `userId` gives its code; station warns on a second station claim | A peer with another key that announces `role: station` gets no `hello`, token or file |
 | Sender → sender | IP exposure and messages in the full mesh | Senders ignore non-station peers; stated limit | A sender's message to another sender has no effect |
@@ -208,7 +208,15 @@ Each ends with `pre-commit run --all` and one commit per repository; nothing is 
     (93 in total); four deliberate faults in the built queue (no release on leave, a second decision, no `busy`, no
     release on decision) each made a test fail.
 04. **Bytes-based conversion:** `pdf/writer.ts` and `convert/*` take and return bytes; no `node:` import in them; PNG
-    via pdf-lib. Check: the existing 80 tests pass; a browser test converts a JPEG and a PNG.
+    via pdf-lib. Check: the existing 80 tests pass; a browser test converts a JPEG and a PNG. Result (done): the writer
+    and the converters write to a `Sink` (`pdf/sink.ts`: `memory()` for the pages, `emit`); `convert/file.ts` is the
+    Node sink and creates the file only at the first write. `convertPdf`, `convertJpeg` and the new `convertPng` take
+    the document bytes; `convertPwg` stays a Node file stream for the IPP printer. `mediaSlack` moved to
+    `convert/media.ts`. The import graph from `png.js`, `jpeg.js` and `pdf.js` has no `node:` module. PNG controls:
+    width × height × 4 within the page byte limit before decoding, and a bounded inflate (`DecompressionStream`, at most
+    twice the raw image size) because the pdf-lib decoder has no bound. Checks: 98 tests (5 new); eight deliberate
+    faults in the built code each made a test fail. The browser test moves to increment 6, which sets up Playwright.
+    Open for increment 5: the station needs `defaults` and `mediaList`, and `ipp/printer.ts` imports `node:crypto`.
 05. **Sessions** (`src/link`): station and sender over the pfs room, with the station key and code of ADR 0002 (pfs
     room: an identity option and the verified `userId` on each join). Check: Node e2e through the pfs relay hub with 1
     station and 3 senders in parallel, byte-equal files, every result delivered, a ninth sender gets `busy`; a peer with
