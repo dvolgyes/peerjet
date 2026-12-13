@@ -150,7 +150,9 @@ failed → aborted). The spool sink stays as `--spool DIR` for local use and tes
     station.
 
 - **S3, pfs modules in the peerjet page.** Prediction: the peerjet page imports `peer-file-send` core and p2p modules,
-  Trystero, mqtt and noble through one hashed import map, as pfs ADR 0004 does.
+  Trystero, mqtt and noble through one hashed import map, as pfs ADR 0004 does. Result so far: the exported modules and
+  their types resolve from another package (increment 2). The page part is checked in increment 6, when the peerjet page
+  exists.
 
 ## Security (Deliberate; reviewed again at each increment)
 
@@ -174,7 +176,16 @@ Each ends with `pre-commit run --all` and one commit per repository; nothing is 
     `docs/design/folio/`.
 01. **Spikes S1, S2, S3** with ADR 0003 (print path) and notes in PLAN.md. Stop and report if S1 or S2 is falsified.
 02. **pfs reorganization** (repository `../peer-file-send`): exports, `appId` parameter, `room.ts` plus pair policy.
-    Check: the full pfs test suite passes unchanged.
+    Check: the full pfs test suite passes unchanged. Result (done, pfs commit 8b8e622): `room.ts`
+    `join({id, app, relays, stun, polyfill?, watch?, limit, events})` takes the application ID and reports joins, leaves
+    and raw control messages per peer. It also sends to one peer, and rejoins with backoff while released
+    (`hold`/`release`). The `hello` stays out of the room: each application validates and greets with its own protocol,
+    so the session sends the pfs `hello` and keeps the pfs `appId`. The exports are `peer-file-send/core/*.js` and
+    `peer-file-send/p2p/*.js`, with `.d.ts` files (`declaration` is now on). A TypeScript probe with
+    `skipLibCheck: false` resolved the types through the exports. The scanner split waits for increment 6, which is the
+    first to need it. Checks: pfs pre-commit, unit 96/96, e2e 44/44 (4 new room tests, 1 new exports test), and browser
+    134 passed. 3 Firefox browser tests failed, with or without the change: public relays did not answer, and Firefox
+    logged each failed socket as a console error.
 03. **Protocol and queue** (`src/core`): validators and the pure station state machine. Check: unit tests for limits,
     cancel, refuse, `busy`, reconnect without double print.
 04. **Bytes-based conversion:** `pdf/writer.ts` and `convert/*` take and return bytes; no `node:` import in them; PNG
