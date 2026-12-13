@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -397,5 +397,32 @@ test("Print-Job with copies writes collated copies and reports them", async () =
     assert.equal(num(findIn(attrs, Group.job, "job-impressions-completed")), 4);
   } finally {
     await p.close();
+  }
+});
+
+test("job records written before copies support load with one copy", async () => {
+  const a = await start("legacy");
+  await settle(
+    a,
+    jobId(await ipp(a, message(a, Op.printJob, [pdfFormat]), pdf)),
+  );
+  await a.close();
+  const path = join(dir, "legacy", ".work", "0001.json");
+  const rec = JSON.parse(await readFile(path, "utf8")) as {
+    settings: Record<string, unknown>;
+  };
+  delete rec.settings.copies;
+  delete rec.settings.margin;
+  await writeFile(path, JSON.stringify(rec));
+  const b = await start("legacy");
+  try {
+    const attrs = await ipp(
+      b,
+      message(b, Op.getJobAttributes, [attr.integer("job-id", 1)]),
+    );
+    assert.equal(attrs.code, Status.ok);
+    assert.equal(num(findIn(attrs, Group.job, "copies")), 1);
+  } finally {
+    await b.close();
   }
 });
