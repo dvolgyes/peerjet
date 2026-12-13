@@ -122,11 +122,26 @@ failed → aborted). The spool sink stays as `--spool DIR` for local use and tes
   `frame-src blob:`. Falsified by: no dialog, a CSP violation that needs more, or a print of the empty frame. Fallback:
   open the blob in a new tab with the browser PDF viewer, and the operator prints there. Check: Chromium through Chrome
   automation, Firefox by the owner by hand (the dialog is not testable headless).
+
 - **S2, many senders in one room (decides the session shape).** Prediction: with the pfs relay hub, one station and 4
   werift senders each get their own connection and data channel id 2 to the station, and transfer in parallel. Trystero
   rooms are a full mesh, so senders also connect to each other; measure the connection count and confirm that a sender
   can ignore non-station peers. Falsified by: channel id clashes, a sender that blocks another, or a mesh cost that
   breaks 8 senders. Fallback: a short handoff from the public room to a private room per sender.
+
+  Result (2026-12-13, all peers in one Node process, pfs relay hub, `strategy()` and `wire()` of pfs, 4 MiB per sender):
+
+  - webrtc-node, 4 senders: 4/4 in 0.6 s. 8 senders, 3 runs: 8/8 each; 23 of 24 transfers ended within 1.4 s, one sender
+    joined late and ended at 12.5 s. No channel clash: each connection has its own channel id 2.
+  - The mesh is real: after 15 s each sender had 2 to 8 peers, the station included. Senders must ignore non-station
+    peers, and senders that know the code can see each other's addresses (security table row "Sender → sender").
+  - werift: 1 sender 6/6 runs and 2 senders 3/3 runs passed. With 4 or 8 senders, 1 to 5 senders per run never got the
+    station `hello` within 60 s, with low CPU use (7.5 s CPU in 60 s); every sender whose channel opened delivered all
+    bytes. So the connection setup fails, not the transfer.
+  - Verdict: the prediction holds for webrtc-node, which is the target for Node; browsers are checked in increment 6.
+    The werift limit is open: test it again in increment 5 with one process per peer, before werift is offered for a
+    station.
+
 - **S3, pfs modules in the peerjet page.** Prediction: the peerjet page imports `peer-file-send` core and p2p modules,
   Trystero, mqtt and noble through one hashed import map, as pfs ADR 0004 does.
 
