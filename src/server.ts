@@ -4,7 +4,6 @@ import {
   type Server,
   type ServerResponse,
 } from "node:http";
-import type { AddressInfo } from "node:net";
 import { hostname } from "node:os";
 
 import { decode, encode, type Message } from "./ipp/codec.js";
@@ -41,6 +40,12 @@ export interface Printer {
 const path = "/ipp/print";
 const maxHeader = 1 << 20;
 
+function trace(error: unknown): string {
+  return error instanceof Error
+    ? (error.stack ?? error.message)
+    : String(error);
+}
+
 function printerUri(o: ServerOptions, port: number): string {
   let host = o.advertiseHost ?? o.host;
   if (!o.advertiseHost && (host === "0.0.0.0" || host === "::")) {
@@ -53,47 +58,36 @@ function printerUri(o: ServerOptions, port: number): string {
   return `ipp://${host}:${port}${path}`;
 }
 
+/** Iterate what is left of `it`; leaving a loop early keeps `it` open for the next loop. */
+function rest(it: AsyncIterator<Buffer>): AsyncIterable<Buffer> {
+  return { [Symbol.asyncIterator]: () => ({ next: () => it.next() }) };
+}
+
 function makeBody(
   first: Buffer,
   it: AsyncIterator<Buffer>,
 ): Body & { drain(limit: number): Promise<void> } {
   const pending: Buffer[] = first.length > 0 ? [first] : [];
-  let done = false;
-  const pull = async (): Promise<Buffer | undefined> => {
-    if (pending.length > 0) return pending.shift();
-    if (done) return undefined;
-    const r = await it.next();
-    if (r.done) {
-      done = true;
-      return undefined;
-    }
-    return r.value;
-  };
+  const chunks = rest({
+    next: async () => {
+      const c = pending.shift();
+      return c === undefined ? it.next() : { done: false, value: c };
+    },
+  });
   return {
     async empty() {
-      for (;;) {
-        const c = await pull();
-        if (c === undefined) return true;
+      for await (const c of chunks) {
         if (c.length > 0) {
           pending.unshift(c);
           return false;
         }
       }
+      return true;
     },
-    data: {
-      async *[Symbol.asyncIterator]() {
-        for (;;) {
-          const c = await pull();
-          if (c === undefined) return;
-          yield c;
-        }
-      },
-    },
+    data: chunks,
     async drain(limit: number) {
       let n = 0;
-      for (;;) {
-        const c = await pull();
-        if (c === undefined) return;
+      for await (const c of chunks) {
         n += c.length;
         if (n > limit) throw new Error("request body exceeds the limit");
       }
@@ -140,45 +134,40 @@ async function serveIpp(
 ): Promise<void> {
   const it = req[Symbol.asyncIterator]() as AsyncIterator<Buffer>;
   let buf = Buffer.alloc(0);
-  let msg: Message | undefined;
-  let offset = 0;
-  for (;;) {
-    const d = decode(buf);
-    if (d.kind === "ok") {
-      [msg, offset] = [d.msg, d.offset];
-      break;
+  let d = decode(buf);
+  if (d.kind === "more") {
+    for await (const c of rest(it)) {
+      buf = Buffer.concat([buf, c]);
+      d = decode(buf);
+      if (d.kind !== "more" || buf.length > maxHeader) break;
     }
-    if (d.kind === "error") {
-      ctx.log.info(`malformed IPP request: ${d.reason}`);
-      send(res, badRequest(buf, `Malformed request: ${d.reason}.`));
-      req.destroy();
-      return;
-    }
-    if (buf.length > maxHeader) {
-      send(
-        res,
-        badRequest(
-          buf,
-          "Attributes are too large.",
-          Status.requestEntityTooLarge,
-        ),
-      );
-      req.destroy();
-      return;
-    }
-    const r = await it.next();
-    if (r.done) {
-      send(res, badRequest(buf, "Truncated request."));
-      return;
-    }
-    buf = Buffer.concat([buf, r.value]);
   }
-  const body = makeBody(buf.subarray(offset), it);
-  const ipp = msg;
-  const out = await handle(ctx, ipp, body).catch((error: unknown) => {
-    ctx.log.warn(
-      `request ${ipp.id} failed: ${(error as Error).stack ?? String(error)}`,
+  if (d.kind === "error") {
+    ctx.log.info(`malformed IPP request: ${d.reason}`);
+    send(res, badRequest(buf, `Malformed request: ${d.reason}.`));
+    req.destroy();
+    return;
+  }
+  if (d.kind === "more" && buf.length > maxHeader) {
+    send(
+      res,
+      badRequest(
+        buf,
+        "Attributes are too large.",
+        Status.requestEntityTooLarge,
+      ),
     );
+    req.destroy();
+    return;
+  }
+  if (d.kind === "more") {
+    send(res, badRequest(buf, "Truncated request."));
+    return;
+  }
+  const body = makeBody(buf.subarray(d.offset), it);
+  const ipp = d.msg;
+  const out = await handle(ctx, ipp, body).catch((error: unknown) => {
+    ctx.log.warn(`request ${ipp.id} failed: ${trace(error)}`);
     return {
       ...badRequest(buf, "Internal error.", Status.internalError),
       major: ipp.major,
@@ -192,11 +181,11 @@ async function serveIpp(
 /** Rendered icons by path; each renders on its first request. */
 type Pictures = Map<string, Buffer>;
 
-function picture(pictures: Pictures, path: string): Buffer | undefined {
-  const icon = icons.find((i) => i.path === path);
+function picture(pictures: Pictures, at: string): Buffer | undefined {
+  const icon = icons.find((i) => i.path === at);
   if (!icon) return undefined;
-  const png = pictures.get(path) ?? iconPng(icon.size);
-  pictures.set(path, png);
+  const png = pictures.get(at) ?? iconPng(icon.size);
+  pictures.set(at, png);
   return png;
 }
 
@@ -243,7 +232,7 @@ async function onRequest(
   try {
     await serveIpp(ctx, req, res);
   } catch (error) {
-    ctx.log.warn(`request failed: ${(error as Error).stack ?? String(error)}`);
+    ctx.log.warn(`request failed: ${trace(error)}`);
     if (!res.headersSent)
       send(
         res,
@@ -299,7 +288,10 @@ export async function startPrinter(o: ServerOptions): Promise<Printer> {
       ok();
     });
   });
-  const port = (server.address() as AddressInfo).port;
+  const bound = server.address();
+  if (bound === null || typeof bound === "string")
+    throw new Error("server is not listening on a TCP port");
+  const port = bound.port;
   const uri = printerUri(o, port);
   ctxRef.ctx = {
     cfg: {

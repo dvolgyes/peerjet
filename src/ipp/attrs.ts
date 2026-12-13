@@ -1,11 +1,4 @@
-import type {
-  Attribute,
-  AttrGroup,
-  Data,
-  Message,
-  Range,
-  Resolution,
-} from "./codec.js";
+import type { Attribute, Data, Message, Range, Resolution } from "./codec.js";
 import { Tag } from "./constants.js";
 
 function make(name: string, tag: number, data: Data[]): Attribute {
@@ -84,9 +77,4 @@ export function strs(a: Attribute | undefined): string[] {
 /** Return the attributes of the first group with tag `group`, or an empty list. */
 export function groupAttrs(msg: Message, group: number): Attribute[] {
   return msg.groups.find((g) => g.tag === group)?.attrs ?? [];
-}
-
-/** Build a group, omitting it when empty is not allowed by the caller. */
-export function group(tag: number, attrs: Attribute[]): AttrGroup {
-  return { tag, attrs };
 }

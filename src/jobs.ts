@@ -77,26 +77,30 @@ export class Jobs extends EventEmitter<{ "job:completed": [Completed] }> {
       this.log.warn(`skipping unreadable job record ${n}`),
     )) {
       this.table.set(rec.id, rec);
-      if (isTerminal(rec.state)) continue;
-      const present = await stat(this.spool.inputPath(rec.id)).then(
-        () => true,
-        () => false,
-      );
-      if (rec.received && present) {
-        rec.state = JobState.pending;
-        this.log.info(`job ${rec.id}: requeued after restart`);
-        await this.spool.discard(rec.id, { keepInput: true });
-        await this.start(rec, rec.format);
-      } else {
-        await this.finish(
-          rec,
-          JobState.aborted,
-          "aborted-by-system",
-          "Interrupted by restart.",
-        );
-      }
+      // oxlint-disable-next-line no-await-in-loop -- start() queues jobs in call order, so jobs requeue in id order
+      if (!isTerminal(rec.state)) await this.restore(rec);
     }
     await this.prune();
+  }
+
+  private async restore(rec: JobRecord): Promise<void> {
+    const present = await stat(this.spool.inputPath(rec.id)).then(
+      () => true,
+      () => false,
+    );
+    if (rec.received && present) {
+      rec.state = JobState.pending;
+      this.log.info(`job ${rec.id}: requeued after restart`);
+      await this.spool.discard(rec.id, { keepInput: true });
+      await this.start(rec, rec.format);
+    } else {
+      await this.finish(
+        rec,
+        JobState.aborted,
+        "aborted-by-system",
+        "Interrupted by restart.",
+      );
+    }
   }
 
   get(id: number): JobRecord | undefined {
@@ -171,7 +175,7 @@ export class Jobs extends EventEmitter<{ "job:completed": [Completed] }> {
       return got;
     } catch (error) {
       this.log.info(
-        `job ${rec.id}: upload interrupted (${(error as Error).message})`,
+        `job ${rec.id}: upload interrupted (${error instanceof Error ? error.message : String(error)})`,
       );
       return { kind: "interrupted" };
     }
@@ -296,7 +300,7 @@ export class Jobs extends EventEmitter<{ "job:completed": [Completed] }> {
             reason: "aborted-by-system",
             message: timedOut
               ? "Conversion deadline exceeded."
-              : `Conversion failed: ${(error as Error).message}`,
+              : `Conversion failed: ${error instanceof Error ? error.message : String(error)}`,
           };
     }
     this.live.delete(rec.id);
@@ -310,9 +314,8 @@ export class Jobs extends EventEmitter<{ "job:completed": [Completed] }> {
 
   private async prune(): Promise<void> {
     const old = this.list().filter((j) => isTerminal(j.state));
-    for (const j of old.slice(this.opts.history)) {
-      this.table.delete(j.id);
-      await this.spool.forget(j.id);
-    }
+    const gone = old.slice(this.opts.history);
+    for (const j of gone) this.table.delete(j.id);
+    await Promise.all(gone.map((j) => this.spool.forget(j.id)));
   }
 }

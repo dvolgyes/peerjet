@@ -29,6 +29,8 @@ export interface Body {
   empty(): Promise<boolean>;
 }
 
+const known = new Set<number>(supportedOperations);
+
 const operationAttributes = new Set([
   "attributes-charset",
   "attributes-natural-language",
@@ -225,7 +227,7 @@ function checkCommon(ctx: Context, req: Message): Message | undefined {
   if (req.groups.filter((g) => g.tag === Group.operation).length > 1) {
     return fail(req, Status.badRequest, "Repeated operation group.");
   }
-  if (!supportedOperations.includes(req.code as never)) {
+  if (!known.has(req.code)) {
     return fail(req, Status.operationNotSupported, "Operation not supported.");
   }
   const printerPath = new URL(ctx.cfg.uri).pathname;
@@ -518,9 +520,12 @@ async function cancelMyJobs(ctx: Context, req: Message): Promise<Message> {
   const user =
     str(find(groupAttrs(req, Group.operation), "requesting-user-name")) ??
     "anonymous";
-  for (const rec of ctx.jobs.list()) {
-    if (!isTerminal(rec.state) && rec.user === user) await ctx.jobs.cancel(rec);
-  }
+  await Promise.all(
+    ctx.jobs
+      .list()
+      .filter((rec) => !isTerminal(rec.state) && rec.user === user)
+      .map((rec) => ctx.jobs.cancel(rec)),
+  );
   return reply(req, Status.ok);
 }
 

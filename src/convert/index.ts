@@ -12,7 +12,7 @@ const converters: Readonly<Record<string, (t: Task) => Promise<Converted>>> = {
 };
 
 /** Return the MIME type that the leading bytes of a document identify. */
-export function sniff(head: Buffer): string | undefined {
+function sniff(head: Buffer): string | undefined {
   if (head.subarray(0, 1024).includes("%PDF-")) return "application/pdf";
   if (head.subarray(0, 4).toString("latin1") === "RaS2")
     return "image/pwg-raster";

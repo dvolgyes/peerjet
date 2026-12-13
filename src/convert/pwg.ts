@@ -23,10 +23,11 @@ class Reader {
     this.fh = fh;
   }
 
-  /** Make `n` bytes available; returns false at end of file. */
-  private async fill(n: number): Promise<boolean> {
+  /** Buffer `n` bytes; returns false when the file ends first, with the rest of the file buffered. */
+  async fill(n: number): Promise<boolean> {
     while (this.buf.length - this.off < n) {
       const chunk = Buffer.alloc(Math.max(1 << 20, n));
+      // oxlint-disable-next-line no-await-in-loop -- each read continues where the previous one ended
       const { bytesRead } = await this.fh.read(chunk, 0, chunk.length, null);
       if (bytesRead === 0) return false;
       this.buf = Buffer.concat([
@@ -46,19 +47,22 @@ class Reader {
     return out;
   }
 
-  async need(n: number): Promise<Buffer> {
-    const b = await this.bytes(n);
-    if (!b) throw new Malformed("truncated raster data");
-    return b;
+  /** Return the next `n` bytes from the buffer that `fill` loaded. */
+  take(n: number): Buffer {
+    if (this.buf.length - this.off < n)
+      throw new Malformed("truncated raster data");
+    const out = this.buf.subarray(this.off, this.off + n);
+    this.off += n;
+    return out;
   }
 
-  async u8(): Promise<number> {
-    return (await this.need(1))[0]!;
+  u8(): number {
+    return this.take(1)[0]!;
   }
 }
 
 /** Page geometry and pixel layout taken from a PWG raster page header. */
-export interface PageHeader {
+interface PageHeader {
   width: number;
   height: number;
   xdpi: number;
@@ -75,10 +79,7 @@ const grayspaces = new Set([0, 18]);
 const rgbspaces = new Set([1, 19, 20]);
 
 /** Parse and validate a PWG 5102.4 page header; returns a reason when it is unsupported. */
-export function parseHeader(
-  h: Buffer,
-  maxPageBytes: number,
-): PageHeader | string {
+function parseHeader(h: Buffer, maxPageBytes: number): PageHeader | string {
   const u = (off: number) => h.readUInt32BE(off);
   const [xdpi, ydpi, width, height] = [u(276), u(280), u(372), u(376)];
   const [bitsPerColor, bitsPerPixel, bytesPerLine, colorOrder, space] = [
@@ -140,28 +141,31 @@ async function decodePage(
   const bpl = p.bytesPerLine;
   const unit = Math.max(1, p.bitsPerPixel / 8);
   const page = Buffer.alloc(bpl * p.height);
+  const longest = 1 + bpl + Math.ceil(bpl / unit);
   let y = 0;
   let checked = 0;
   while (y < p.height) {
-    const repeat = (await r.u8()) + 1;
+    // oxlint-disable-next-line no-await-in-loop -- each line starts where the previous one ended
+    await r.fill(longest);
+    const repeat = r.u8() + 1;
     const row = page.subarray(y * bpl, (y + 1) * bpl);
     let x = 0;
     while (x < bpl) {
-      const c = await r.u8();
+      const c = r.u8();
       if (c === 128) {
         row.fill(p.white, x);
         x = bpl;
       } else if (c < 128) {
         const len = (c + 1) * unit;
         if (x + len > bpl) throw new Malformed("run exceeds the line length");
-        const px = await r.need(unit);
+        const px = r.take(unit);
         for (let i = 0; i < c + 1; i++) px.copy(row, x + i * unit);
         x += len;
       } else {
         const len = (257 - c) * unit;
         if (x + len > bpl)
           throw new Malformed("literal run exceeds the line length");
-        (await r.need(len)).copy(row, x);
+        r.take(len).copy(row, x);
         x += len;
       }
     }
@@ -217,6 +221,7 @@ async function addPage(
   });
 }
 
+/* oxlint-disable no-await-in-loop -- pages are read, decoded and written in file order */
 async function writePages(
   r: Reader,
   t: Task,
@@ -238,6 +243,7 @@ async function writePages(
       await addPage(pdf, p, pixels, gray(t.settings, n));
   }
 }
+/* oxlint-enable no-await-in-loop */
 
 /** Decode a PWG raster stream page by page into an image-only PDF. */
 export async function convertPwg(t: Task): Promise<Converted> {

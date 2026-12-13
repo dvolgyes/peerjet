@@ -13,7 +13,7 @@ interface Frame {
 const supportedSof = new Set([0xc0, 0xc1, 0xc2]);
 
 /** Find the frame header of a JPEG stream; returns a reason when the stream is unsupported. */
-export function jpegFrame(b: Buffer): Frame | string {
+function jpegFrame(b: Buffer): Frame | string {
   if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8)
     return "missing JPEG start-of-image marker";
   let pos = 2;
@@ -58,6 +58,11 @@ export function jpegFrame(b: Buffer): Frame | string {
   return "truncated JPEG";
 }
 
+/** Convert hundredths of a millimetre to PDF points. */
+function pt(hmm: number): number {
+  return (hmm / 2540) * 72;
+}
+
 /**
  * Embed a JPEG unchanged on one page of the job media per copy, fitted inside the margins with its aspect ratio kept.
  *
@@ -72,7 +77,6 @@ export async function convertJpeg(t: Task): Promise<Converted> {
   if (!chosen(t.settings, 1)) return noPages(1);
   const over = overLimit(t, 1);
   if (over) return over;
-  const pt = (hmm: number) => (hmm / 2540) * 72;
   let [pw, ph] = [pt(t.settings.media.x), pt(t.settings.media.y)];
   if (t.settings.landscape) [pw, ph] = [ph, pw];
   const edge = pt(t.settings.margin);

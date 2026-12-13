@@ -54,7 +54,7 @@ export interface PrinterStatus {
 }
 
 /** Return a stable UUID URN derived from the printer name and URI. */
-export function printerUuid(cfg: PrinterConfig): string {
+function printerUuid(cfg: PrinterConfig): string {
   const h = createHash("sha256")
     .update(`${cfg.name}\n${cfg.uri}`)
     .digest("hex");
@@ -62,7 +62,7 @@ export function printerUuid(cfg: PrinterConfig): string {
 }
 
 /** Return the member attributes of a media-col value for `m` with `edge` margins; `full` adds source and type. */
-export function mediaCol(m: Media, edge: number, full: boolean): Attribute[] {
+function mediaCol(m: Media, edge: number, full: boolean): Attribute[] {
   const members = [
     attr.keyword("media-key", m.key),
     attr.collection("media-size", [
@@ -97,7 +97,7 @@ export const supportedOperations = [
   Op.identifyPrinter,
 ];
 
-export const jobCreationAttributes = [
+const jobCreationAttributes = [
   "copies",
   "finishings",
   "ipp-attribute-fidelity",

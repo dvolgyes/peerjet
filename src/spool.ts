@@ -16,8 +16,17 @@ import { join, resolve } from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
-import type { JobStateValue } from "./ipp/constants.js";
-import { defaults, type JobSettings } from "./ipp/template.js";
+import { JobState, type JobStateValue } from "./ipp/constants.js";
+import { defaults, isSettings, type JobSettings } from "./ipp/template.js";
+import {
+  isBool,
+  isNum,
+  isStr,
+  listOf,
+  oneOf,
+  optional,
+  shaped,
+} from "./shape.js";
 
 /** Durable job metadata, stored as `.work/NNNN.json`. */
 export interface JobRecord {
@@ -47,7 +56,37 @@ export type Received =
 class TooLarge extends Error {}
 
 /** Return the zero-padded file stem of job `id`. */
-export function stem(id: number): string {
+function isRecord(v: unknown): v is JobRecord {
+  return shaped(v, {
+    id: isNum,
+    name: isStr,
+    user: isStr,
+    format: isStr,
+    state: oneOf(Object.values(JobState)),
+    reasons: listOf(isStr),
+    message: isStr,
+    created: isStr,
+    processing: optional(isStr),
+    completed: optional(isStr),
+    size: isNum,
+    pages: optional(isNum),
+    sheets: optional(isNum),
+    pdf: optional(isStr),
+    settings: isSettings,
+    received: isBool,
+  });
+}
+
+/** Give settings that records of older versions lack their default values. */
+function upgrade(data: unknown): unknown {
+  if (typeof data !== "object" || data === null) return data;
+  const s: unknown = Reflect.get(data, "settings");
+  return typeof s === "object" && s !== null
+    ? { ...data, settings: { ...defaults, ...s } }
+    : data;
+}
+
+function stem(id: number): string {
   return String(id).padStart(4, "0");
 }
 
@@ -137,20 +176,26 @@ export class Spool {
     const pdfs = maxNumber(await readdir(this.dir), /^(\d+)\.pdf$/);
     const records = maxNumber(await readdir(this.work), /^(\d+)\.json$/);
     let id = Math.max(counter, pdfs + 1, records + 1);
+    let rec = make(id);
     for (;;) {
-      const rec = make(id);
       try {
+        // oxlint-disable-next-line no-await-in-loop -- the next id is tried only after this one is taken
         await writeFile(this.recordPath(id), JSON.stringify(rec), {
           flag: "wx",
           flush: true,
         });
-        await writeAtomic(counterPath, `${id + 1}\n`);
-        return rec;
+        break;
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        if (!(
+          error instanceof Error && Reflect.get(error, "code") === "EEXIST"
+        ))
+          throw error;
         id += 1;
+        rec = make(id);
       }
     }
+    await writeAtomic(counterPath, `${id + 1}\n`);
+    return rec;
   }
 
   /** Replace the stored record of a job. */
@@ -171,25 +216,20 @@ export class Spool {
 
   /** Return all stored job records; unreadable records are reported through `skip`. */
   async load(skip: (name: string) => void): Promise<JobRecord[]> {
+    const names = (await readdir(this.work)).filter((n) =>
+      /^\d+\.json$/.test(n),
+    );
+    const texts = await Promise.all(
+      names.map((n) =>
+        readFile(join(this.work, n), "utf8").catch(() => "null"),
+      ),
+    );
     const out: JobRecord[] = [];
-    for (const n of await readdir(this.work)) {
-      if (!/^\d+\.json$/.test(n)) continue;
-      const data: unknown = JSON.parse(
-        await readFile(join(this.work, n), "utf8").catch(() => "null"),
-      );
-      if (
-        typeof data === "object" &&
-        data !== null &&
-        "id" in data &&
-        typeof data.id === "number"
-      ) {
-        const rec = data as Omit<JobRecord, "settings"> & {
-          settings: Partial<JobSettings> & Pick<JobSettings, "media">;
-        };
-        out.push({ ...rec, settings: { ...defaults, ...rec.settings } });
-      } else {
-        skip(n);
-      }
+    for (const [i, text] of texts.entries()) {
+      const data: unknown = JSON.parse(text);
+      const rec = upgrade(data);
+      if (isRecord(rec)) out.push(rec);
+      else skip(names[i]!);
     }
     return out.toSorted((a, b) => a.id - b.id);
   }

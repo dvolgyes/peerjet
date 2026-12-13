@@ -56,16 +56,18 @@ export class PdfWriter {
   }
 
   private async write(buf: Buffer): Promise<void> {
-    let done = 0;
-    while (done < buf.length) {
-      const { bytesWritten } = await this.fh.write(
-        buf,
-        done,
-        buf.length - done,
-      );
-      done += bytesWritten;
-    }
+    await this.fh.writeFile(buf);
     this.pos += buf.length;
+  }
+
+  /** Lay out objects without streams as one block that starts at the current position. */
+  private block(objs: readonly (readonly [number, string])[]): Buffer {
+    let text = "";
+    for (const [num, dict] of objs) {
+      this.offsets[num] = this.pos + text.length;
+      text += `${num} 0 obj\n${dict}\nendobj\n`;
+    }
+    return Buffer.from(text, "latin1");
   }
 
   private alloc(): number {
@@ -78,18 +80,11 @@ export class PdfWriter {
     dict: string,
     stream?: Buffer,
   ): Promise<void> {
+    if (!stream) return this.write(this.block([[num, dict]]));
     this.offsets[num] = this.pos;
-    if (stream) {
-      await this.write(
-        Buffer.from(`${num} 0 obj\n${dict}\nstream\n`, "latin1"),
-      );
-      await this.write(stream);
-      await this.write(Buffer.from("\nendstream\nendobj\n", "latin1"));
-    } else {
-      await this.write(
-        Buffer.from(`${num} 0 obj\n${dict}\nendobj\n`, "latin1"),
-      );
-    }
+    await this.write(Buffer.from(`${num} 0 obj\n${dict}\nstream\n`, "latin1"));
+    await this.write(stream);
+    await this.write(Buffer.from("\nendstream\nendobj\n", "latin1"));
   }
 
   /** Append a page that shows one image. */
@@ -128,25 +123,24 @@ export class PdfWriter {
    * Returns the number of pages in the file.
    */
   async finish(order: readonly number[]): Promise<number> {
-    const pages: number[] = [];
-    for (const i of order) {
+    const pages = order.map((i): [number, string] => {
       const s = this.sheets[i];
       if (!s) throw new RangeError(`no page ${i}`);
       const gs = s.gray ? ` /ExtGState << /Gray ${this.blend} 0 R >>` : "";
-      const page = this.alloc();
-      await this.object(
-        page,
+      return [
+        this.alloc(),
         `<< /Type /Page /Parent 2 0 R /MediaBox ${s.box}` +
           ` /Resources << /XObject << /Im0 ${s.image} 0 R >>${gs} >> /Contents ${s.content} 0 R >>`,
-      );
-      pages.push(page);
-    }
-    const kids = pages.map((p) => `${p} 0 R`).join(" ");
-    await this.object(
-      2,
-      `<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`,
+      ];
+    });
+    const kids = pages.map(([p]) => `${p} 0 R`).join(" ");
+    await this.write(
+      this.block([
+        ...pages,
+        [2, `<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`],
+        [1, "<< /Type /Catalog /Pages 2 0 R >>"],
+      ]),
     );
-    await this.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
     const start = this.pos;
     const rows = this.offsets
       .slice(1)

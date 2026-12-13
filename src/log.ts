@@ -5,11 +5,12 @@ export interface Log {
   debug(msg: string): void;
 }
 
+function write(level: string, msg: string): void {
+  process.stderr.write(`${new Date().toISOString()} ${level} ${msg}\n`);
+}
+
 /** Return a stderr logger; `debug` messages appear only when `verbose` is set. */
 export function stderrLog(verbose: boolean): Log {
-  const write = (level: string, msg: string) => {
-    process.stderr.write(`${new Date().toISOString()} ${level} ${msg}\n`);
-  };
   return {
     info: (m) => write("info", m),
     warn: (m) => write("warn", m),

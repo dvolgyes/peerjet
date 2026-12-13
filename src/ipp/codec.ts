@@ -11,7 +11,7 @@ export interface Range {
   upper: number;
 }
 
-export interface LangText {
+interface LangText {
   lang: string;
   text: string;
 }

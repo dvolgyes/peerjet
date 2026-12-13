@@ -53,7 +53,7 @@ async function run(name: string, raster: Buffer) {
 
 const sync = Buffer.from("RaS2", "latin1");
 
-test("two gray pages become a two-page PDF sized from pixels and resolution", async () => {
+void test("two gray pages become a two-page PDF sized from pixels and resolution", async () => {
   const first = Buffer.concat([header(144, 4), Buffer.from([0x03, 0x80])]);
   const second = Buffer.concat([
     header(144, 4),
@@ -74,7 +74,7 @@ test("two gray pages become a two-page PDF sized from pixels and resolution", as
   assert.deepEqual(doc.getPage(0).getSize(), { width: 144, height: 4 });
 });
 
-test("malformed raster is a document-format error", async () => {
+void test("malformed raster is a document-format error", async () => {
   const cases: [string, Buffer][] = [
     ["nosync", Buffer.from("RaS3")],
     ["empty", sync],
@@ -88,8 +88,11 @@ test("malformed raster is a document-format error", async () => {
     ],
     ["huge", Buffer.concat([sync, header(60000, 60000)])],
   ];
-  for (const [name, raster] of cases) {
-    const { result } = await run(name, raster);
+  const runs = await Promise.all(
+    cases.map(async ([name, raster]) => (await run(name, raster)).result),
+  );
+  for (const [i, result] of runs.entries()) {
+    const name = cases[i]![0];
     assert.equal(result.kind, "error", name);
     assert.equal(
       result.kind === "error" && result.reason,

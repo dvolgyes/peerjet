@@ -4,6 +4,7 @@ import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
+import { setInterval } from "node:timers/promises";
 
 import { PDFDocument } from "pdf-lib";
 
@@ -127,12 +128,29 @@ async function ipp(
 }
 
 async function settle(p: Printer, id: number) {
-  for (let i = 0; i < 500; i++) {
+  let tries = 0;
+  for await (const _ of setInterval(10)) {
     const rec = p.jobs.get(id);
     if (rec && isTerminal(rec.state)) return rec;
-    await new Promise((ok) => setTimeout(ok, 10));
+    if (++tries >= 500) break;
   }
   throw new Error(`job ${id} did not finish`);
+}
+
+function draft(id: number) {
+  return {
+    id,
+    name: "n",
+    user: "u",
+    format: "application/pdf",
+    state: JobState.pending,
+    reasons: [],
+    message: "",
+    created: new Date().toISOString(),
+    size: 0,
+    settings: { ...defaults, media: { key: "k", x: 1, y: 1 } },
+    received: false,
+  };
 }
 
 function jobId(m: Message): number {
@@ -143,7 +161,7 @@ function jobId(m: Message): number {
 
 const pdfFormat = attr.mime("document-format", "application/pdf");
 
-test("printer attributes describe the printer", async () => {
+void test("printer attributes describe the printer", async () => {
   const p = await start("attrs");
   try {
     const m = await ipp(p, message(p, Op.getPrinterAttributes));
@@ -166,7 +184,7 @@ test("printer attributes describe the printer", async () => {
   }
 });
 
-test("Print-Job stores the PDF unchanged as 0001.pdf and emits job:completed", async () => {
+void test("Print-Job stores the PDF unchanged as 0001.pdf and emits job:completed", async () => {
   const p = await start("print");
   try {
     const done = new Promise((ok) => p.jobs.once("job:completed", ok));
@@ -198,7 +216,7 @@ test("Print-Job stores the PDF unchanged as 0001.pdf and emits job:completed", a
   }
 });
 
-test("content that does not match the declared format aborts the job", async () => {
+void test("content that does not match the declared format aborts the job", async () => {
   const p = await start("mismatch");
   try {
     const m = await ipp(
@@ -218,7 +236,7 @@ test("content that does not match the declared format aborts the job", async () 
   }
 });
 
-test("request errors map to IPP status codes", async () => {
+void test("request errors map to IPP status codes", async () => {
   const p = await start("errors");
   try {
     const text = await ipp(
@@ -268,7 +286,7 @@ test("request errors map to IPP status codes", async () => {
   }
 });
 
-test("oversized documents are refused", async () => {
+void test("oversized documents are refused", async () => {
   const p = await start("large");
   try {
     const big = Buffer.alloc(200 * 1024, 0x20);
@@ -279,7 +297,7 @@ test("oversized documents are refused", async () => {
   }
 });
 
-test("a declared oversized length is refused before the body is sent", async () => {
+void test("a declared oversized length is refused before the body is sent", async () => {
   const p = await start("early");
   try {
     const early = await post(p, [], {
@@ -292,7 +310,7 @@ test("a declared oversized length is refused before the body is sent", async () 
   }
 });
 
-test("Create-Job accepts one document and Close-Job starts it", async () => {
+void test("Create-Job accepts one document and Close-Job starts it", async () => {
   const p = await start("create");
   try {
     const id = jobId(await ipp(p, message(p, Op.createJob)));
@@ -323,7 +341,7 @@ test("Create-Job accepts one document and Close-Job starts it", async () => {
   }
 });
 
-test("job numbers continue after a restart", async () => {
+void test("job numbers continue after a restart", async () => {
   const a = await start("restart");
   const first = jobId(await ipp(a, message(a, Op.printJob, [pdfFormat]), pdf));
   await settle(a, first);
@@ -336,7 +354,7 @@ test("job numbers continue after a restart", async () => {
     assert.equal(second, first + 1);
     await settle(b, second);
     assert.deepEqual(
-      (await readdir(b.spool.dir)).filter((f) => f.endsWith(".pdf")).sort(),
+      (await readdir(b.spool.dir)).filter((f) => f.endsWith(".pdf")).toSorted(),
       ["0001.pdf", "0002.pdf"],
     );
   } finally {
@@ -344,33 +362,20 @@ test("job numbers continue after a restart", async () => {
   }
 });
 
-test("concurrent reservations from two spool handles get distinct numbers", async () => {
+void test("concurrent reservations from two spool handles get distinct numbers", async () => {
   const path = join(dir, "race");
   const [x, y] = await Promise.all([Spool.open(path), Spool.open(path)]);
-  const make = (id: number) => ({
-    id,
-    name: "n",
-    user: "u",
-    format: "application/pdf",
-    state: JobState.pending,
-    reasons: [],
-    message: "",
-    created: new Date().toISOString(),
-    size: 0,
-    settings: { ...defaults, media: { key: "k", x: 1, y: 1 } },
-    received: false,
-  });
   const recs = await Promise.all(
-    Array.from({ length: 20 }, (_, i) => (i % 2 ? x : y).reserve(make)),
+    Array.from({ length: 20 }, (_, i) => (i % 2 ? x : y).reserve(draft)),
   );
-  const ids = recs.map((r) => r.id).sort((a, b) => a - b);
+  const ids = recs.map((r) => r.id).toSorted((a, b) => a - b);
   assert.deepEqual(
     ids,
     Array.from({ length: 20 }, (_, i) => i + 1),
   );
 });
 
-test("Print-Job with copies writes collated copies and reports them", async () => {
+void test("Print-Job with copies writes collated copies and reports them", async () => {
   const p = await start("copies");
   try {
     const m = await ipp(
@@ -396,7 +401,7 @@ test("Print-Job with copies writes collated copies and reports them", async () =
   }
 });
 
-test("job records written before copies support load with one copy", async () => {
+void test("job records written before copies support load with one copy", async () => {
   const a = await start("legacy");
   await settle(
     a,
@@ -404,11 +409,16 @@ test("job records written before copies support load with one copy", async () =>
   );
   await a.close();
   const path = join(dir, "legacy", ".work", "0001.json");
-  const rec = JSON.parse(await readFile(path, "utf8")) as {
-    settings: Record<string, unknown>;
-  };
-  delete rec.settings.copies;
-  delete rec.settings.margin;
+  const rec: unknown = JSON.parse(await readFile(path, "utf8"));
+  assert.ok(
+    typeof rec === "object" &&
+      rec !== null &&
+      "settings" in rec &&
+      typeof rec.settings === "object" &&
+      rec.settings !== null,
+  );
+  Reflect.deleteProperty(rec.settings, "copies");
+  Reflect.deleteProperty(rec.settings, "margin");
   await writeFile(path, JSON.stringify(rec));
   const b = await start("legacy");
   try {
@@ -443,30 +453,31 @@ function get(
   });
 }
 
-test("printer-icons point to PNG images of growing size", async () => {
+void test("printer-icons point to PNG images of growing size", async () => {
   const p = await start("icons");
   try {
     const m = await ipp(p, message(p, Op.getPrinterAttributes));
     const uris = strs(findIn(m, Group.printer, "printer-icons"));
     assert.equal(uris.length, 3);
-    const widths = [];
-    for (const u of uris) {
-      const r = await get(u);
-      assert.equal(r.status, 200, u);
+    const pngs = await Promise.all(uris.map((u) => get(u)));
+    for (const [i, r] of pngs.entries()) {
+      assert.equal(r.status, 200, uris[i]);
       assert.equal(r.type, "image/png");
       assert.deepEqual(
         r.body.subarray(0, 8),
         Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
       );
-      widths.push(r.body.readUInt32BE(16));
     }
-    assert.deepEqual(widths, [48, 128, 512]);
+    assert.deepEqual(
+      pngs.map((r) => r.body.readUInt32BE(16)),
+      [48, 128, 512],
+    );
   } finally {
     await p.close();
   }
 });
 
-test("Get-Printer-Attributes rejects an unsupported document-format and reports spool space", async () => {
+void test("Get-Printer-Attributes rejects an unsupported document-format and reports spool space", async () => {
   const p = await start("format");
   try {
     const text = await ipp(
@@ -487,7 +498,7 @@ test("Get-Printer-Attributes rejects an unsupported document-format and reports 
   }
 });
 
-test("overlapping page-ranges are a bad request", async () => {
+void test("overlapping page-ranges are a bad request", async () => {
   const p = await start("ranges");
   try {
     const m = await ipp(
@@ -511,7 +522,7 @@ test("overlapping page-ranges are a bad request", async () => {
   }
 });
 
-test("Print-Job applies page-ranges, uncollated two-sided copies and gray, and reports them", async () => {
+void test("Print-Job applies page-ranges, uncollated two-sided copies and gray, and reports them", async () => {
   const p = await start("template");
   try {
     const m = await ipp(

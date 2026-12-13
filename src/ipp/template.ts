@@ -9,8 +9,20 @@ import {
   resolutionDpi,
   sidesList,
 } from "./printer.js";
+import {
+  type Check,
+  isBool,
+  isNum,
+  isStr,
+  listOf,
+  oneOf,
+  optional,
+  shaped,
+} from "../shape.js";
 
-type ColorMode = "color" | "monochrome";
+const colorModes = ["color", "monochrome"] as const;
+
+type ColorMode = (typeof colorModes)[number];
 
 type Sides = (typeof sidesList)[number];
 
@@ -38,6 +50,30 @@ export interface JobSettings {
 }
 
 /** Settings of a job created before a setting existed. */
+const isRange: Check = (v) => shaped(v, { lower: isNum, upper: isNum });
+
+const isOverride: Check = (v) =>
+  shaped(v, {
+    pages: listOf(isRange),
+    documents: optional(listOf(isRange)),
+    color: optional(oneOf(colorModes)),
+  });
+
+/** True when `v` holds complete job settings, such as those read back from a stored job record. */
+export function isSettings(v: unknown): v is JobSettings {
+  return shaped(v, {
+    media: (m) => shaped(m, { key: isStr, x: isNum, y: isNum }),
+    landscape: isBool,
+    copies: isNum,
+    margin: isNum,
+    pages: optional(listOf(isRange)),
+    color: oneOf(colorModes),
+    collate: isBool,
+    sides: oneOf(sidesList),
+    overrides: optional(listOf(isOverride)),
+  });
+}
+
 export const defaults = {
   copies: 1,
   margin: 0,

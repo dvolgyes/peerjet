@@ -24,6 +24,10 @@ after(async () => {
 
 let seq = 0;
 
+function pt(hmm: number): number {
+  return (hmm / 2540) * 72;
+}
+
 async function run(
   convert: (t: Task) => Promise<Converted>,
   input: Buffer,
@@ -54,7 +58,7 @@ async function source(widths: number[]): Promise<Buffer> {
   return Buffer.from(await doc.save());
 }
 
-test("PDF copies repeat the document collated; one copy stays byte-identical", async () => {
+void test("PDF copies repeat the document collated; one copy stays byte-identical", async () => {
   const pdf = await source([100, 200, 300]);
   const one = await run(convertPdf, pdf);
   assert.deepEqual(await readFile(one.output), pdf);
@@ -71,7 +75,7 @@ test("PDF copies repeat the document collated; one copy stays byte-identical", a
   );
 });
 
-test("PDF copies keep attributes inherited from an inner page tree node", async () => {
+void test("PDF copies keep attributes inherited from an inner page tree node", async () => {
   const doc = await PDFDocument.create();
   const first = doc.addPage([100, 300]);
   const second = doc.addPage([200, 300]);
@@ -96,7 +100,7 @@ test("PDF copies keep attributes inherited from an inner page tree node", async 
   assert.deepEqual(await sizes(two.output), [100, 200, 100, 200]);
 });
 
-test("output beyond the page limit is a job error", async () => {
+void test("output beyond the page limit is a job error", async () => {
   const pdf = await source([100, 200, 300]);
   const r = await run(convertPdf, pdf, { copies: 7 });
   assert.equal(
@@ -124,7 +128,7 @@ function rasterPage(width: number): Buffer {
   return Buffer.concat([h, Buffer.from([0x01, 0x80])]);
 }
 
-test("raster copies repeat the pages collated and share the images", async () => {
+void test("raster copies repeat the pages collated and share the images", async () => {
   const raster = Buffer.concat([
     Buffer.from("RaS2", "latin1"),
     rasterPage(100),
@@ -159,8 +163,7 @@ async function placement(path: string): Promise<number[]> {
   return m.slice(1).map(Number);
 }
 
-test("a JPEG fits inside the job margins and repeats per copy", async () => {
-  const pt = (hmm: number) => (hmm / 2540) * 72;
+void test("a JPEG fits inside the job margins and repeats per copy", async () => {
   const borderless = await run(convertJpeg, jpeg);
   const [w0] = await placement(borderless.output);
   assert.ok(Math.abs(w0! - pt(mediaList[0]!.x)) < 0.01);
@@ -171,7 +174,7 @@ test("a JPEG fits inside the job margins and repeats per copy", async () => {
   assert.ok(Math.abs(x! - pt(423)) < 0.01);
 });
 
-test("an encrypted PDF is written once, unchanged, with a note about copies", async () => {
+void test("an encrypted PDF is written once, unchanged, with a note about copies", async () => {
   const doc = await PDFDocument.create();
   doc.addPage([100, 300]);
   doc.context.trailerInfo.Encrypt = doc.context.register(
@@ -185,7 +188,7 @@ test("an encrypted PDF is written once, unchanged, with a note about copies", as
   assert.deepEqual(await readFile(r.output), pdf);
 });
 
-test("page-ranges print only the selected pages and drop the others from the file", async () => {
+void test("page-ranges print only the selected pages and drop the others from the file", async () => {
   const doc = await PDFDocument.create();
   for (const w of [100, 200, 300, 400]) doc.addPage([w, 300]);
   doc
@@ -206,7 +209,7 @@ test("page-ranges print only the selected pages and drop the others from the fil
   assert.ok(!(await readFile(r.output)).includes("EXCLUDED-TEXT"));
 });
 
-test("uncollated copies repeat each sheet; a two-sided sheet holds two pages", async () => {
+void test("uncollated copies repeat each sheet; a two-sided sheet holds two pages", async () => {
   const pdf = await source([100, 200, 300]);
   const one = await run(convertPdf, pdf, { copies: 2, collate: false });
   assert.deepEqual(await sizes(one.output), [100, 100, 200, 200, 300, 300]);
@@ -229,7 +232,7 @@ test("uncollated copies repeat each sheet; a two-sided sheet holds two pages", a
   assert.equal(collated.result.kind === "ok" && collated.result.sheets, 4);
 });
 
-test("raster page-ranges and uncollated copies select and repeat pages", async () => {
+void test("raster page-ranges and uncollated copies select and repeat pages", async () => {
   const raster = Buffer.concat([
     Buffer.from("RaS2", "latin1"),
     rasterPage(100),
@@ -245,18 +248,22 @@ test("raster page-ranges and uncollated copies select and repeat pages", async (
   assert.deepEqual(await sizes(r.output), [200, 200, 300, 300]);
 });
 
-test("page-ranges that select no page abort the job", async () => {
+void test("page-ranges that select no page abort the job", async () => {
   const pages = [{ lower: 5, upper: 6 }];
   const raster = Buffer.concat([
     Buffer.from("RaS2", "latin1"),
     rasterPage(100),
   ]);
-  for (const [convert, input] of [
-    [convertPdf, await source([100, 200])],
-    [convertPwg, raster],
-    [convertJpeg, jpeg],
-  ] as const) {
-    const r = await run(convert, input, { pages });
+  const runs = await Promise.all(
+    (
+      [
+        [convertPdf, await source([100, 200])],
+        [convertPwg, raster],
+        [convertJpeg, jpeg],
+      ] as const
+    ).map(([convert, input]) => run(convert, input, { pages })),
+  );
+  for (const r of runs) {
     assert.equal(
       r.result.kind === "error" && r.result.reason,
       "aborted-by-system",
@@ -268,7 +275,7 @@ test("page-ranges that select no page abort the job", async () => {
   }
 });
 
-test("an encrypted PDF notes every setting that it could not apply", async () => {
+void test("an encrypted PDF notes every setting that it could not apply", async () => {
   const doc = await PDFDocument.create();
   doc.addPage([100, 300]);
   doc.addPage([200, 300]);
@@ -287,34 +294,37 @@ test("an encrypted PDF notes every setting that it could not apply", async () =>
 
 const poppler = spawnSync("pdftoppm", ["-v"]).error === undefined;
 
-/** Render each page at low resolution and return its largest per-pixel channel spread. */
+/** Render page `n` at low resolution and return its largest per-pixel channel spread. */
+async function spread(path: string, n: number): Promise<number> {
+  const prefix = `${path}-${n}`;
+  execFileSync("pdftoppm", [
+    "-r",
+    "18",
+    "-f",
+    `${n}`,
+    "-l",
+    `${n}`,
+    "-singlefile",
+    path,
+    prefix,
+  ]);
+  const ppm = await readFile(`${prefix}.ppm`);
+  const m = /^P6\s+(\d+)\s+(\d+)\s+255\s/.exec(ppm.toString("latin1", 0, 32));
+  assert.ok(m);
+  let max = 0;
+  for (let i = m[0].length; i + 2 < ppm.length; i += 3) {
+    const [r, g, b] = [ppm[i]!, ppm[i + 1]!, ppm[i + 2]!];
+    max = Math.max(max, Math.max(r, g, b) - Math.min(r, g, b));
+  }
+  return max;
+}
+
+/** Return the channel spread of every page; see `spread`. */
 async function chroma(path: string): Promise<number[]> {
   const count = (await PDFDocument.load(await readFile(path))).getPageCount();
-  const out: number[] = [];
-  for (let n = 1; n <= count; n++) {
-    const prefix = `${path}-${n}`;
-    execFileSync("pdftoppm", [
-      "-r",
-      "18",
-      "-f",
-      `${n}`,
-      "-l",
-      `${n}`,
-      "-singlefile",
-      path,
-      prefix,
-    ]);
-    const ppm = await readFile(`${prefix}.ppm`);
-    const m = /^P6\s+(\d+)\s+(\d+)\s+255\s/.exec(ppm.toString("latin1", 0, 32));
-    assert.ok(m);
-    let max = 0;
-    for (let i = m[0].length; i + 2 < ppm.length; i += 3) {
-      const [r, g, b] = [ppm[i]!, ppm[i + 1]!, ppm[i + 2]!];
-      max = Math.max(max, Math.max(r, g, b) - Math.min(r, g, b));
-    }
-    out.push(max);
-  }
-  return out;
+  return Promise.all(
+    Array.from({ length: count }, (_, i) => spread(path, i + 1)),
+  );
 }
 
 async function colorPdf(): Promise<Buffer> {
@@ -343,7 +353,7 @@ async function colorPdf(): Promise<Buffer> {
   return Buffer.from(await doc.save());
 }
 
-test(
+void test(
   "monochrome PDF pages and annotations render without color; overrides pick pages",
   { skip: !poppler },
   async () => {
@@ -380,7 +390,7 @@ function rgbPage(width: number): Buffer {
   return Buffer.concat([h, Buffer.from([0x01, width - 1, 0xff, 0x00, 0x00])]);
 }
 
-test(
+void test(
   "monochrome raster pages become gray images",
   { skip: !poppler },
   async () => {
@@ -400,7 +410,7 @@ test(
   },
 );
 
-test(
+void test(
   "a monochrome JPEG page renders without color",
   { skip: !poppler },
   async () => {

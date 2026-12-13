@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { attr, bool, find, num, str, strs } from "./attrs.js";
-import type { Attribute } from "./codec.js";
+import type { Attribute, Data } from "./codec.js";
 import { mediaList, printerAttributes } from "./printer.js";
 import { checkTemplate } from "./template.js";
 
@@ -42,13 +42,18 @@ const attrs = printerAttributes(
   new Date(0),
 );
 
+function members(d: Data | undefined): Attribute[] {
+  assert.ok(Array.isArray(d), "value must be a collection");
+  return d;
+}
+
 function printer(name: string): Attribute {
   const a = find(attrs, name);
   assert.ok(a, `${name} must be present`);
   return a;
 }
 
-test("copies within copies-supported are applied, others are unsupported", () => {
+await test("copies within copies-supported are applied, others are unsupported", () => {
   assert.deepEqual(printer("copies-supported").values[0]?.data, {
     lower: 1,
     upper: 999,
@@ -64,7 +69,7 @@ test("copies within copies-supported are applied, others are unsupported", () =>
   }
 });
 
-test("the output bin is face-down so clients keep the page order", () => {
+await test("the output bin is face-down so clients keep the page order", () => {
   assert.equal(str(printer("output-bin-default")), "face-down");
   assert.deepEqual(strs(printer("output-bin-supported")), ["face-down"]);
   assert.deepEqual(
@@ -77,15 +82,13 @@ test("the output bin is face-down so clients keep the page order", () => {
   );
 });
 
-test("the default color mode is color", () => {
+await test("the default color mode is color", () => {
   assert.equal(str(printer("print-color-mode-default")), "color");
 });
 
-test("each media size is offered with standard margins and borderless", () => {
+await test("each media size is offered with standard margins and borderless", () => {
   const db = printer("media-col-database").values;
-  const margins = db.map((v) =>
-    num(find(v.data as Attribute[], "media-top-margin")),
-  );
+  const margins = db.map((v) => num(find(members(v.data), "media-top-margin")));
   assert.equal(db.length, mediaList.length * 2);
   assert.deepEqual(
     margins.toSorted((x, y) => (x ?? 0) - (y ?? 0)),
@@ -96,11 +99,11 @@ test("each media size is offered with standard margins and borderless", () => {
       printer(`media-${side}-margin-supported`).values.map((v) => v.data),
       [0, 423],
     );
-  const def = printer("media-col-default").values[0]?.data as Attribute[];
+  const def = members(printer("media-col-default").values[0]?.data);
   assert.equal(num(find(def, "media-top-margin")), 423);
 });
 
-test("media-col margins select the printable area", () => {
+await test("media-col margins select the printable area", () => {
   assert.equal(check().settings.margin, 423);
   assert.equal(check(attr.keyword("media", a4.key)).settings.margin, 423);
   const bordered = check(sizeCol(423));
@@ -112,7 +115,7 @@ test("media-col margins select the printable area", () => {
   assert.equal(check(sizeCol(500)).unsupported.length, 1);
 });
 
-test("page-ranges select ascending input pages; misordered ranges are a bad request", () => {
+await test("page-ranges select ascending input pages; misordered ranges are a bad request", () => {
   assert.equal(bool(printer("page-ranges-supported")), true);
   const ok = check(
     attr.range("page-ranges", { lower: 1, upper: 3 }, { lower: 5, upper: 5 }),
@@ -145,7 +148,7 @@ test("page-ranges select ascending input pages; misordered ranges are a bad requ
   assert.equal(check(attr.integer("page-ranges", 1)).unsupported.length, 1);
 });
 
-test("print-color-mode monochrome is applied, auto prints in color", () => {
+await test("print-color-mode monochrome is applied, auto prints in color", () => {
   assert.equal(check().settings.color, "color");
   assert.equal(
     check(attr.keyword("print-color-mode", "auto")).settings.color,
@@ -160,7 +163,7 @@ test("print-color-mode monochrome is applied, auto prints in color", () => {
   );
 });
 
-test("multiple-document-handling selects collated or uncollated copies", () => {
+await test("multiple-document-handling selects collated or uncollated copies", () => {
   assert.equal(
     str(printer("multiple-document-handling-default")),
     "separate-documents-collated-copies",
@@ -185,7 +188,7 @@ test("multiple-document-handling selects collated or uncollated copies", () => {
   );
 });
 
-test("two-sided printing is accepted and recorded", () => {
+await test("two-sided printing is accepted and recorded", () => {
   assert.deepEqual(strs(printer("sides-supported")), [
     "one-sided",
     "two-sided-long-edge",
@@ -198,15 +201,15 @@ test("two-sided printing is accepted and recorded", () => {
   assert.equal(check(attr.keyword("sides", "both")).unsupported.length, 1);
 });
 
-function override(...members: Attribute[]): Attribute[] {
-  return members;
+function override(...list: Attribute[]): Attribute[] {
+  return list;
 }
 
 function pages(lower: number, upper: number): Attribute {
   return attr.range("pages", { lower, upper });
 }
 
-test("overrides change the color mode of selected pages", () => {
+await test("overrides change the color mode of selected pages", () => {
   assert.deepEqual(strs(printer("overrides-supported")), [
     "pages",
     "document-numbers",
@@ -256,7 +259,7 @@ test("overrides change the color mode of selected pages", () => {
   );
 });
 
-test("printer information attributes describe icons, supplies and preferences", () => {
+await test("printer information attributes describe icons, supplies and preferences", () => {
   assert.deepEqual(strs(printer("printer-get-attributes-supported")), [
     "document-format",
   ]);
