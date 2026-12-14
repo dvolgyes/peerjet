@@ -35,7 +35,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
-    "knip": "^6.55.0",
+    "knip": "^6.56.0",
     "oxlint": "^1.97.0",
     "oxlint-tsgolint": "^7.0.2009",
     "typescript": "^7.0.2"
