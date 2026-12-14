@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { offline as test } from "peer-file-send/testing/fixtures.js";
 import { pdf, png } from "./files.ts";
+import { cut } from "./cut.ts";
 import { late } from "./late.ts";
 import { prints, record } from "./print.ts";
 
@@ -115,4 +116,22 @@ test("a sender's file arrives when the station's file channel reports open late"
   await phone.locator("#send").click();
   await expect(row(desk, "photo.png")).toContainText("1 page, ready to print");
   await expect(row(phone, "photo.png")).toContainText("At the station");
+});
+
+test("a file whose channel closes fails at the sender, and the next file arrives", async ({
+  context,
+}) => {
+  const desk = await context.newPage();
+  const words = await station(desk);
+  const phone = await context.newPage();
+  await cut(phone);
+  await connect(phone, words);
+  await phone.locator("#pick").setInputFiles([
+    { name: "first.png", mimeType: "image/png", buffer: png(40, 30) },
+    { name: "second.png", mimeType: "image/png", buffer: png(30, 20) },
+  ]);
+  await phone.locator("#send").click();
+  await expect(row(phone, "first.png")).toContainText("Failed");
+  await expect(row(desk, "second.png")).toContainText("1 page, ready to print");
+  await expect(row(phone, "second.png")).toContainText("At the station");
 });

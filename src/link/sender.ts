@@ -53,6 +53,8 @@ interface Entry extends File {
   state: State;
   offered: boolean;
   cancelled: boolean;
+  /** Its bytes are on the way, so a result waits until the send ends. */
+  moving: boolean;
   result?: { readonly outcome: Outcome; readonly reason?: string };
 }
 
@@ -122,18 +124,21 @@ export async function open(o: Options): Promise<Sender> {
     line ??= wire(link.connection, flow);
     const own = line;
     set(file, e, "sending");
-    if (!(await own.open)) return;
+    e.moving = true;
     const source = {
       read: (offset: number, length: number) =>
         Promise.resolve(e.data.subarray(offset, offset + length)),
     };
-    const sent = await send(own, {
-      source,
-      bytes: e.data.length,
-      chain: chain(sha256),
-    });
+    const sent = (await own.open)
+      ? await send(own, { source, bytes: e.data.length, chain: chain(sha256) })
+      : undefined;
+    e.moving = false;
+    if (sent?.type !== "done") {
+      own.end();
+      if (line === own) line = undefined;
+    }
     if (e.result !== undefined) return conclude(file, e);
-    if (sent.type === "done" && sent.complete) {
+    if (sent?.type === "done" && sent.complete) {
       set(file, e, "held");
       pump();
     }
@@ -173,7 +178,7 @@ export async function open(o: Options): Promise<Sender> {
         outcome: m.outcome,
         ...(m.reason === undefined ? {} : { reason: m.reason }),
       };
-      if (e.state !== "sending") conclude(m.file, e);
+      if (!e.moving) conclude(m.file, e);
     }
   };
 
@@ -256,6 +261,7 @@ export async function open(o: Options): Promise<Sender> {
         state: "queued",
         offered: false,
         cancelled: false,
+        moving: false,
       });
       o.events.state(n, "queued");
       pump();
