@@ -13,7 +13,8 @@ import { licenses } from "./licenses.mjs";
  * import map, so the worker's modules may have no bare specifier: pdf-lib becomes a relative path to its
  * self-contained ES module build.
  * The pages print-station/ and send/ are copies of index.html one folder down: their relative URLs and import map
- * get "../", the CSP gets the hash of that import map, and the service worker stores them too.
+ * get "../", the CSP gets the hash of that import map, and the service worker stores them too. The scanner loads its
+ * wasm file from vendor/ next to the page, so send/ gets a copy of it.
  */
 
 const at = (path) => fileURLToPath(new URL(path, import.meta.url));
@@ -130,12 +131,16 @@ for (const name of pages) {
   await mkdir(join(site, name));
   await writeFile(join(site, name, "index.html"), nest(html));
 }
+const wasm = "send/vendor/zxing_reader.wasm";
+await mkdir(join(site, "send/vendor"));
+await cp(join(site, "vendor/zxing_reader.wasm"), join(site, wasm));
 const worker = await readFile(join(site, "sw.js"), "utf8");
 const list = /const files = (\[.*?\]);/.exec(worker);
 if (list === null) throw new Error("sw.js has no file list");
 const listed = JSON.stringify([
   ...JSON.parse(list[1]),
   ...pages.map((name) => `${name}/`),
+  wasm,
 ]);
 await writeFile(join(site, "sw.js"), worker.replace(list[1], listed));
 process.stderr.write(`built ${site} with ${files.size} modules\n`);
