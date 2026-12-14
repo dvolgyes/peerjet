@@ -1,7 +1,7 @@
 {
   "name": "peerjet",
   "version": "0.1.0",
-  "description": "peerjet",
+  "description": "Printer sharing through the browser, peer to peer; this package is its optional command line (a virtual IPP printer)",
   "license": "BSD-3-Clause",
   "author": "David Völgyes",
   "repository": {

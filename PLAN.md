@@ -192,7 +192,9 @@ Each ends with `pre-commit run --all` and one commit per repository; nothing is 
 
 00. **Plan in the repository** (done): this `PLAN.md`. Open: whether `folio/` goes into the repository as
     `docs/design/folio/`.
+
 01. **Spikes S1, S2, S3** with ADR 0003 (print path) and notes in PLAN.md. Stop and report if S1 or S2 is falsified.
+
 02. **pfs reorganization** (repository `../peer-file-send`): exports, `appId` parameter, `room.ts` plus pair policy.
     Check: the full pfs test suite passes unchanged. Result (done, pfs commit 8b8e622): `room.ts`
     `join({id, app, relays, stun, polyfill?, watch?, limit, events})` takes the application ID and reports joins, leaves
@@ -204,6 +206,7 @@ Each ends with `pre-commit run --all` and one commit per repository; nothing is 
     first to need it. Checks: pfs pre-commit, unit 96/96, e2e 44/44 (4 new room tests, 1 new exports test), and browser
     134 passed. 3 Firefox browser tests failed, with or without the change: public relays did not answer, and Firefox
     logged each failed socket as a console error.
+
 03. **Protocol and queue** (`src/core`): validators and the pure station state machine. Check: unit tests for limits,
     cancel, refuse, `busy`, reconnect without double print. Result (done): `protocol.ts` (`control()` validator,
     `token()`) and `queue.ts` (`Station`: `receive`, `arrived`, `decide`, `leave`, `waiting`; each returns the messages
@@ -211,6 +214,7 @@ Each ends with `pre-commit run --all` and one commit per repository; nothing is 
     `transfer`, a new `held`, `cancel` answered with a result, and a per-sender record limit. Checks: 13 new unit tests
     (93 in total); four deliberate faults in the built queue (no release on leave, a second decision, no `busy`, no
     release on decision) each made a test fail.
+
 04. **Bytes-based conversion:** `pdf/writer.ts` and `convert/*` take and return bytes; no `node:` import in them; PNG
     via pdf-lib. Check: the existing 80 tests pass; a browser test converts a JPEG and a PNG. Result (done): the writer
     and the converters write to a `Sink` (`pdf/sink.ts`: `memory()` for the pages, `emit`); `convert/file.ts` is the
@@ -221,6 +225,7 @@ Each ends with `pre-commit run --all` and one commit per repository; nothing is 
     twice the raw image size) because the pdf-lib decoder has no bound. Checks: 98 tests (5 new); eight deliberate
     faults in the built code each made a test fail. The browser test moves to increment 6, which sets up Playwright.
     Open for increment 5: the station needs `defaults` and `mediaList`, and `ipp/printer.ts` imports `node:crypto`.
+
 05. **Sessions** (`src/link`): station and sender over the pfs room, with the station key and code of ADR 0002 (pfs
     room: an identity option and the verified `userId` on each join). Check: Node e2e through the pfs relay hub with 1
     station and 3 senders in parallel, byte-equal files, every result delivered, a ninth sender gets `busy`; a peer with
@@ -243,6 +248,7 @@ Each ends with `pre-commit run --all` and one commit per repository; nothing is 
     as `file:../peer-file-send`, and the e2e test imports the relay hub from the sibling checkout
     (`../peer-file-send/dist/tests/relay-hub`); the pfs transition (section below) removed both. Moved to increment 6:
     the station page needs `defaults` and `mediaList` for conversion, and `ipp/printer.ts` imports `node:crypto`.
+
 06. **Web pages** (Folio design, DM Sans self-hosted with its licence). Check: Playwright in Chromium and Firefox with
     one station page and two sender pages; `print()` replaced by a recorder; kept-code URL with the key field; a CSP
     violation or console error fails the test. The pages use the pfs exports with the app name `peerjet`.
@@ -260,6 +266,7 @@ Each ends with `pre-commit run --all` and one commit per repository; nothing is 
     whose send ended `closed` or `failed` stayed at "Sending" and kept the dead channel. After the fixes: the two-sender
     test 40/40 in Chromium, the suite 3 times 54/54, `npm test` 114/114. Limits: the tests replace `print()` with a
     recorder, so the print dialog is not tested; Safari is not tested; `folio/` is still not in the repository.
+
 07. **Pages deployment** workflow (pinned actions), when you ask to push. Result (done, not yet run on GitHub):
     `pages.yml` builds `site/` from a release tag and deploys it; the release workflow calls it after the GitHub
     release, and a run by hand takes a tag. A push to `main` does not change the page. Only the deploy job has
@@ -267,10 +274,30 @@ Each ends with `pre-commit run --all` and one commit per repository; nothing is 
     trusted publishing first, and publishes the release tarball with provenance; `build.sh` makes the version commit and
     tag. Checks: actionlint, the workflow schema, and zizmor (offline; 3 low findings remain, none above low).
     `build.sh` in a throwaway clone refused a changed file and the version `1.2`, and tagged `v0.1.1`.
+
+    The npm job runs only when the repository variable `NPM_PUBLISH` is `true`, in the GitHub environment `npm`. It
+    publishes the tarball of the GitHub release with provenance. npm tries trusted publishing (OIDC) first and uses the
+    `NPM_TOKEN` secret only when that fails.
+
+    1. First release: make a granular npm access token that can publish new packages. Store it as the secret `NPM_TOKEN`
+       of the environment `npm`, set `NPM_PUBLISH` to `true`, and release.
+    2. On npmjs.com, in the settings of the package `peerjet`, add a trusted publisher: GitHub Actions, repository
+       `dvolgyes/peerjet`, workflow `release.yml`, environment `npm`. npm does not check the entry when you save it.
+    3. Delete the `NPM_TOKEN` secret and revoke the token, so that the next release can publish only with OIDC. Release
+       within 2 days of step 2: a trusted publisher with no successful publish in that time expires.
+    4. When that release is on npm, set the publishing access of the package to "Require two-factor authentication and
+       disallow tokens".
+
+    Pages, set once: Settings → Pages → Source to "GitHub Actions", and, in Settings → Environments → `github-pages`, a
+    deployment tag rule `v*` if the environment allows only some branches. To deploy a release again, run the Pages
+    workflow by hand and pick its tag under "Use workflow from".
+
 08. **CLI station** (later): terminal QR, `--key` and `--new-key`, `lp`, `--printer`, `--list-printers`. Check: e2e with
     a fake `lp` on `PATH`, then one real print to a CUPS queue that points at the peerjet IPP spool.
+
 09. **IPP bridge** (later): `peerjet ipp --station CODE`. Check: `ipptool` print-job → CLI station → fake `lp`; the IPP
     job state follows the result.
+
 10. **Release preparation:** README with limits and accepted risks, TLA+ model of the station queue (many senders,
     reconnects, no double print, every file gets one result), your decision on the security review.
 

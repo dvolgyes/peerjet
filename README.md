@@ -1,9 +1,45 @@
 # peerjet
 
-PeerJet is a virtual IPP printer. Applications print to it like to a network printer, and it saves each job as a
-numbered PDF file. This is a proof of concept.
+PeerJet shares a printer through the browser. A device that can print opens a print station page; phones and other
+computers open the same page as senders and send files to it. The files go peer to peer between the browsers. This is a
+proof of concept.
 
-## Usage
+PeerJet also has an optional command line for power users: today it is a virtual IPP printer (below).
+
+## Browser print station
+
+The page is static and needs no account or server of its own. GitHub Pages serves it from each release at
+`dvolgyes.github.io/peerjet`.
+
+1. On the device with the printer, open the page and choose "Open a print station". The station shows a QR code, its
+   code as words, and a link.
+2. On a phone or another computer, scan the QR code, open the link, or type the code. Pick PDF, PNG or JPEG files and
+   send them. The page does not send other files.
+3. The station holds each file and shows a preview. The operator prints it in the browser print dialog, or declines it.
+   Each sender sees the result of each of its files.
+
+Public relays (BitTorrent trackers, Nostr, MQTT) only introduce the browsers to each other. The files go over a WebRTC
+data channel, which DTLS encrypts. There is no TURN relay, so two devices behind strict NATs may not connect.
+
+The station code comes from a station key (ADR 0002). A sender sends files only to the peer that holds the key of its
+code, so another sender who knows the code cannot pose as the station. A station is temporary by default. "Keep this
+code" keeps the code in the page address and the key in your password manager, so the same station opens again.
+
+A station takes 8 senders, 20 files per sender and 50 MB per file. The page tests run in Chromium and Firefox; Safari is
+not tested.
+
+## Command line: virtual IPP printer
+
+The command line is the secondary product. The virtual printer takes print jobs from local applications without a person
+who checks each job first, and it parses each PDF, PWG raster or JPEG document in a long-running service. So a fault in
+the document handling has a larger effect there than in the browser station, where the browser sandboxes the page and
+the operator previews each file. A command-line print station and an IPP bridge to a browser station are planned
+([PLAN.md](PLAN.md)).
+
+PeerJet as a virtual IPP printer: applications print to it like to a network printer, and it saves each job as a
+numbered PDF file.
+
+### Usage
 
 ```sh
 npx peerjet --spool ./spool
@@ -46,7 +82,7 @@ move into the page content of a moved page, and links move with the content.
 
 Raster and JPEG output is image-based, so the text in it is not searchable.
 
-## Quick start with CUPS (Linux)
+### Quick start with CUPS (Linux)
 
 Terminal 1, keep it open:
 
@@ -68,7 +104,7 @@ running while you print. If a job does not arrive, `lpstat -p VirtualPDF -o` sho
 `cupsenable VirtualPDF` restarts a stopped queue. `PEERJET_PORT`, `PEERJET_SPOOL` and `PEERJET_QUEUE` change the
 defaults.
 
-## Registration
+### Registration
 
 These commands are not tested on Windows or macOS; they can require administrator rights.
 
@@ -80,7 +116,7 @@ Add-Printer -Name "Virtual PDF Printer" -IppURL "http://127.0.0.1:8631/ipp/print
 lpadmin -p VirtualPDF -E -v ipp://127.0.0.1:8631/ipp/print -m everywhere
 ```
 
-## Test status
+### Test status
 
 | Client | Status |
 | -- | -- |
@@ -93,7 +129,7 @@ lpadmin -p VirtualPDF -E -v ipp://127.0.0.1:8631/ipp/print -m everywhere
 | Windows (Microsoft IPP Class Driver) | Not tested |
 | macOS | Not tested |
 
-## Known limitations
+### Known limitations
 
 - `--advertise` announces `_ipp._tcp` with the `_print` subtype and the PWG 5100.14 TXT keys. It does not announce
   `_printer._tcp` with port 0 or a LOC record, which PWG 5100.14 requires. The address records name every network
@@ -105,56 +141,3 @@ lpadmin -p VirtualPDF -E -v ipp://127.0.0.1:8631/ipp/print -m everywhere
   names the settings that were not applied.
 - No `image/urf` (Apple raster); macOS may need it.
 - Conversions run in the service process, two at a time, with a 120 s deadline per job.
-
-## Development
-
-```sh
-npm ci
-pre-commit install
-npm test
-npm run coverage
-npm run lint
-npm run knip
-```
-
-`tsc` compiles `src/` to `dist/`, and `node --test` runs the compiled `*.test.js` files. The package does not ship the
-test files.
-
-`npm run build:web` builds the station and sender page into `site/`. `npm run test:browser` builds it and runs the
-Playwright tests in Chromium and Firefox against a local relay hub. Install the browsers once with
-`npx playwright install chromium firefox`.
-
-The release workflow deploys `site/` of the release tag to GitHub Pages, after the GitHub release. A push to `main` does
-not change the page. To deploy a release again, run the Pages workflow by hand and pick its tag under "Use workflow
-from". Set these once: Settings → Pages → Source to "GitHub Actions", and, in Settings → Environments → `github-pages`,
-a deployment tag rule `v*` if the environment allows only some branches.
-
-## Release
-
-The `version` field in `package.json` is the single source of the version. A pushed tag `v<version>` starts the release
-workflow. `./build.sh` stops if a tracked file has changes or `npm audit` finds an advisory. Then it sets the next patch
-version, or the version that you give (`./build.sh 0.2.0`), commits it, and makes the tag. It pushes nothing:
-
-```sh
-./build.sh
-git push && git push origin v<version>
-```
-
-A version is `MAJOR.MINOR.PATCH` in digits only, such as `1.4.2`. The release workflow ignores other tags and rejects
-other versions.
-
-The release workflow runs CI, checks that the tag names the package version, builds the package tarball with `npm pack`,
-and creates a GitHub release with it.
-
-The npm job runs only when the repository variable `NPM_PUBLISH` is `true`, in the GitHub environment `npm`. It
-publishes the tarball of the GitHub release with provenance. npm tries trusted publishing (OIDC) first and uses the
-`NPM_TOKEN` secret only when that fails.
-
-1. First release: make a granular npm access token that can publish new packages. Store it as the secret `NPM_TOKEN` of
-   the environment `npm`, set `NPM_PUBLISH` to `true`, and release.
-2. On npmjs.com, in the settings of the package `peerjet`, add a trusted publisher: GitHub Actions, repository
-   `dvolgyes/peerjet`, workflow `release.yml`, environment `npm`. npm does not check the entry when you save it.
-3. Delete the `NPM_TOKEN` secret and revoke the token, so that the next release can publish only with OIDC. Release
-   within 2 days of step 2: a trusted publisher with no successful publish in that time expires.
-4. When that release is on npm, set the publishing access of the package to "Require two-factor authentication and
-   disallow tokens".
