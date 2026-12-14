@@ -1,5 +1,18 @@
 # peerjet
 
+<!-- markdown-link-check-disable -->
+
+<p>
+<a href="https://github.com/dvolgyes/peerjet/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/dvolgyes/peerjet/actions/workflows/ci.yml/badge.svg"></a>
+<a href="https://www.npmjs.com/package/peerjet"><img alt="npm" src="https://img.shields.io/npm/v/peerjet"></a>
+<a href="package.json"><img alt="Node ≥22.14" src="https://img.shields.io/badge/node-%E2%89%A522.14-blue"></a>
+<a href="LICENSE"><img alt="License: BSD-3-Clause" src="https://img.shields.io/badge/license-BSD--3--Clause-blue"></a>
+</p>
+
+**Use it in the browser: <https://dvolgyes.github.io/peerjet/>**
+
+<!-- markdown-link-check-enable -->
+
 PeerJet shares a printer through the browser. A device that can print opens a print station page; phones and other
 computers open the same page as senders and send files to it. The files go peer to peer between the browsers. This is a
 proof of concept.
@@ -8,8 +21,7 @@ PeerJet also has an optional command line for power users: today it is a virtual
 
 ## Browser print station
 
-The page is static and needs no account or server of its own. GitHub Pages serves it from each release at
-`dvolgyes.github.io/peerjet`.
+The page is static and needs no account or server of its own. GitHub Pages serves it from each release.
 
 1. On the device with the printer, open the page and choose "Open a print station". The station shows a QR code, its
    code as words, and a link.
