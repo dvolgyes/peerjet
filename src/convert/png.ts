@@ -12,7 +12,13 @@ import { emit } from "../pdf/sink.js";
 import { picture } from "./media.js";
 import { chosen, noPages, order, sheets } from "./pages.js";
 import { arrange } from "./pdf.js";
-import { type Converted, formatError, overLimit, type Task } from "./types.js";
+import {
+  type Converted,
+  formatError,
+  overImage,
+  overLimit,
+  type Task,
+} from "./types.js";
 
 interface Header {
   width: number;
@@ -159,10 +165,12 @@ export async function convertPng(
   t: Task,
   data: Uint8Array,
 ): Promise<Converted> {
+  const big = overImage(t, "PNG", data.length, 0, 0);
+  if (big !== undefined) return big;
   const png = header(data);
   if (typeof png === "string") return formatError(png);
-  if (png.width * png.height * 4 > t.limits.maxPageBytes)
-    return formatError("PNG is too large");
+  const wide = overImage(t, "PNG", 0, png.width, png.height);
+  if (wide !== undefined) return wide;
   const row = 1 + Math.ceil((png.width * png.bits) / 8);
   if (!(await bounded(png.data, 2 * row * png.height)))
     return formatError("PNG image data is corrupt or larger than the image");

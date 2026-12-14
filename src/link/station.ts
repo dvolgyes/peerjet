@@ -7,6 +7,7 @@ import { kindOf, names } from "../core/kind.js";
 import {
   type Control,
   control,
+  type Kind,
   limits as sizes,
   type Offer,
   type Outcome,
@@ -20,9 +21,19 @@ import {
 } from "../core/queue.js";
 import { app, limit, type Net } from "./net.js";
 
+/** A file that the station will not print, with the reason that its sender also gets. */
+export type Blocked = {
+  readonly name: string;
+  readonly kind: Kind;
+  readonly reason: string;
+  readonly sender?: string;
+};
+
 interface Events {
   /** A file arrived whole and waits for the operator's decision. */
   readonly held: (item: Item, data: Uint8Array) => void;
+  /** An offered or received file that the station refused. */
+  readonly blocked: (file: Blocked) => void;
   /** A condition that the operator should see; the station stays open. */
   readonly warn: (text: string) => void;
 }
@@ -82,6 +93,16 @@ export async function open(o: Options): Promise<Station> {
     lines.delete(peer);
   };
 
+  const block = (peer: string, offer: Offer, reason: string) => {
+    const sender = queue.who(peer);
+    o.events.blocked({
+      name: offer.name,
+      kind: offer.kind,
+      reason,
+      ...(sender === undefined ? {} : { sender }),
+    });
+  };
+
   const settle = (
     peer: string,
     offer: Offer,
@@ -89,13 +110,9 @@ export async function open(o: Options): Promise<Station> {
     got: Received,
   ) => {
     if (got.type === "done" && got.complete && kindOf(data) !== offer.kind) {
-      post(
-        queue.failed(
-          peer,
-          offer.file,
-          `The file is not a ${names[offer.kind]} file`,
-        ),
-      );
+      const reason = `The file is not a ${names[offer.kind]} file`;
+      block(peer, offer, reason);
+      post(queue.failed(peer, offer.file, reason));
       return;
     }
     if (got.type === "done" && got.complete) {
@@ -176,6 +193,9 @@ export async function open(o: Options): Promise<Station> {
           return;
         }
         const sends = queue.receive(peer, m);
+        for (const { message } of sends)
+          if (m.type === "offer" && message.type === "refuse")
+            block(peer, m, message.reason);
         if (
           m.type === "offer" &&
           sends.some((s) => s.message.type === "accept")

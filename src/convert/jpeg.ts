@@ -2,7 +2,13 @@ import { concat, text, view } from "../pdf/bytes.js";
 import { PdfWriter } from "../pdf/writer.js";
 import { picture } from "./media.js";
 import { chosen, gray, noPages, order, sheets } from "./pages.js";
-import { type Converted, formatError, overLimit, type Task } from "./types.js";
+import {
+  type Converted,
+  formatError,
+  overImage,
+  overLimit,
+  type Task,
+} from "./types.js";
 
 interface Frame {
   width: number;
@@ -226,10 +232,12 @@ export async function convertJpeg(
   t: Task,
   data: Uint8Array,
 ): Promise<Converted> {
+  const big = overImage(t, "JPEG", data.length, 0, 0);
+  if (big !== undefined) return big;
   const frame = jpegFrame(data);
   if (typeof frame === "string") return formatError(frame);
-  if (frame.width * frame.height * frame.components > t.limits.maxPageBytes)
-    return formatError("JPEG is too large");
+  const wide = overImage(t, "JPEG", 0, frame.width, frame.height);
+  if (wide !== undefined) return wide;
   if (!chosen(t.settings, 1)) return noPages(1);
   const over = overLimit(t, 1);
   if (over) return over;

@@ -26,7 +26,7 @@ import { convertJpeg } from "./jpeg.js";
 import { convertPdf } from "./pdf.js";
 import { convertPng } from "./png.js";
 import { convertPwg as pwgFile } from "./pwg.js";
-import type { Converted, Task } from "./types.js";
+import { type Converted, limits, type Task } from "./types.js";
 
 let dir = "";
 before(async () => {
@@ -47,7 +47,13 @@ function task(opts: Partial<JobSettings>, output: Task["output"]): Task {
     output,
     settings: { ...defaults, media: mediaList[0]!, ...opts },
     signal: new AbortController().signal,
-    limits: { maxPages: 10, maxPageBytes: 1 << 20, maxOutputPages: 20 },
+    limits: {
+      maxPages: 10,
+      maxPageBytes: 1 << 20,
+      maxOutputPages: 20,
+      maxImageBytes: 1 << 20,
+      maxImageSide: 4096,
+    },
   };
 }
 
@@ -1171,7 +1177,8 @@ void test("a malformed, oversized or inflating PNG is a format error and writes 
     [depth, /bit depth or color type/],
     [kind, /bit depth or color type/],
     [png(0, 2), /dimensions/],
-    [png(2000, 2000, { raw: Buffer.alloc(8) }), /too large/],
+    [png(4097, 1, { raw: Buffer.alloc(8) }), /4096 × 4096 pixels/],
+    [Buffer.concat([png(4, 2), Buffer.alloc(1 << 20)]), /larger than 1 MB/],
     [png(4, 2, { raw: Buffer.alloc(1 << 20) }), /larger than the image/],
     [garbage, /corrupt/],
   ];
@@ -1183,6 +1190,43 @@ void test("a malformed, oversized or inflating PNG is a format error and writes 
       assert.match(r.result.message, message);
       await assert.rejects(stat(r.output), { code: "ENOENT" });
     }),
+  );
+});
+
+/** Convert `input` under the shipped limits; give "ok" or the error message. */
+async function shipped(
+  convert: (t: Task, data: Uint8Array) => Promise<Converted>,
+  input: Buffer,
+): Promise<string> {
+  const r = await convert({ ...task({}, memory()), limits }, input);
+  return r.kind === "ok" ? "ok" : r.message;
+}
+
+void test("the shipped limits: images up to 64 MB and 10000 × 10000 pixels, PDFs up to 1000 pages", async () => {
+  const side = /larger than 10000 × 10000 pixels/;
+  assert.equal(await shipped(convertJpeg, sized(10_000, 10_000)), "ok");
+  assert.match(await shipped(convertJpeg, sized(10_001, 16)), side);
+  assert.match(await shipped(convertJpeg, sized(16, 10_001)), side);
+  assert.equal(await shipped(convertPng, png(10_000, 1)), "ok");
+  assert.match(
+    await shipped(convertPng, png(10_001, 1, { raw: Buffer.alloc(8) })),
+    side,
+  );
+  assert.match(
+    await shipped(convertPng, png(1, 10_001, { raw: Buffer.alloc(8) })),
+    side,
+  );
+  const big = Buffer.alloc(64_000_001);
+  jpeg.copy(big);
+  assert.match(await shipped(convertJpeg, big), /JPEG is larger than 64 MB/);
+  assert.equal(await shipped(convertJpeg, big.subarray(0, 64_000_000)), "ok");
+  assert.equal(
+    await shipped(convertPdf, await source(Array(1000).fill(100))),
+    "ok",
+  );
+  assert.match(
+    await shipped(convertPdf, await source(Array(1001).fill(100))),
+    /more than 1000 pages/,
   );
 });
 

@@ -31,6 +31,7 @@ const attrs = printerAttributes(
     uri: "ipp://127.0.0.1:8631/ipp/print",
     formats: ["application/pdf"],
     defaultMedia: a4,
+    maxBytes: 256_000_000,
   },
   {
     accepting: true,
@@ -349,6 +350,7 @@ await test("printer-dns-sd-name is reported only when the printer is advertised"
     uri: "ipp://127.0.0.1:8631/ipp/print",
     formats: ["application/pdf"],
     defaultMedia: a4,
+    maxBytes: 256_000_000,
   };
   assert.equal(find(attrs, "printer-dns-sd-name"), undefined);
   const named = printerAttributes(

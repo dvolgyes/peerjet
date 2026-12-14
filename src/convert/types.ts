@@ -4,8 +4,42 @@ import type { Sink } from "../pdf/sink.js";
 /** Resource limits that a conversion enforces while it runs. */
 export interface Limits {
   maxPages: number;
+  /** Largest decoded raster page. */
   maxPageBytes: number;
   maxOutputPages: number;
+  /** Largest JPEG or PNG file. */
+  maxImageBytes: number;
+  /** Most pixels on each side of a JPEG or PNG image. */
+  maxImageSide: number;
+}
+
+/** The limits of the IPP printer and the print station. */
+export const limits: Limits = {
+  maxPages: 1000,
+  maxPageBytes: 256 * 1024 * 1024,
+  maxOutputPages: 10_000,
+  maxImageBytes: 64_000_000,
+  maxImageSide: 10_000,
+};
+
+/** `bytes` in decimal megabytes, rounded down. */
+function mb(bytes: number): string {
+  return `${Math.floor(bytes / 1_000_000)} MB`;
+}
+
+/** Return an error when an image file or its pixel size is over the limits. */
+export function overImage(
+  t: Task,
+  label: string,
+  bytes: number,
+  width: number,
+  height: number,
+): Converted | undefined {
+  const { maxImageBytes: most, maxImageSide: side } = t.limits;
+  if (bytes > most) return formatError(`${label} is larger than ${mb(most)}`);
+  return width > side || height > side
+    ? formatError(`${label} is larger than ${side} × ${side} pixels`)
+    : undefined;
 }
 
 /** One conversion: the job settings and the sink that receives the PDF. */

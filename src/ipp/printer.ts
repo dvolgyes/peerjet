@@ -40,6 +40,8 @@ export interface PrinterConfig {
   uri: string;
   formats: readonly string[];
   defaultMedia: Media;
+  /** Largest document in bytes. */
+  maxBytes: number;
   /** The DNS-SD service instance name, when the printer is advertised. */
   dnsSdName?: string;
 }
@@ -187,7 +189,10 @@ export function printerAttributes(
     attr.keyword("ipp-versions-supported", "1.1", "2.0"),
     attr.keyword("job-creation-attributes-supported", ...jobCreationAttributes),
     attr.boolean("job-ids-supported", true),
-    attr.range("job-k-octets-supported", { lower: 0, upper: 100 * 1024 }),
+    attr.range("job-k-octets-supported", {
+      lower: 0,
+      upper: Math.floor(cfg.maxBytes / 1024),
+    }),
     margins("media-bottom-margin-supported"),
     attr.collection(
       "media-col-database",

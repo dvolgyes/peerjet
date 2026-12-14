@@ -27,7 +27,7 @@ export const limits = {
   note: 300,
 } as const;
 
-const kinds = ["pdf", "jpeg", "png"] as const;
+export const kinds = ["pdf", "jpeg", "png"] as const;
 export type Kind = (typeof kinds)[number];
 
 const outcomes = ["printed", "declined", "failed"] as const;

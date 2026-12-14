@@ -17,7 +17,7 @@ import type { Address, Form } from "../core/code.js";
 import { limits as sizes, type Outcome } from "../core/protocol.js";
 import { defaults as limits, type Item } from "../core/queue.js";
 import { names } from "../core/kind.js";
-import { open, type Station } from "../link/station.js";
+import { type Blocked, open, type Station } from "../link/station.js";
 import { convert, limits as pages } from "./convert.js";
 import { button, byId, make } from "./dom.js";
 import { kept, value } from "./fragment.js";
@@ -44,6 +44,9 @@ interface Entry {
 }
 
 const timeout = 120_000;
+
+/** Refused files that the queue keeps on screen; older ones leave it. */
+const shown = 20;
 
 const labels: Readonly<Record<Outcome, string>> = {
   printed: "Printed",
@@ -180,6 +183,25 @@ export async function station(
     );
   };
 
+  const refused: HTMLLIElement[] = [];
+  const blocked = (b: Blocked) => {
+    const row = make("li", "item");
+    row.dataset.outcome = "failed";
+    const text = make("div", "text");
+    text.append(
+      make("strong", "", b.name),
+      ...(b.sender === undefined
+        ? []
+        : [make("small", "", `from ${b.sender} (not verified)`)]),
+      make("small", "status", `Not printed: ${b.reason}`),
+    );
+    row.append(make("span", "thumb", names[b.kind]), text);
+    queue.prepend(row);
+    empty.hidden = true;
+    refused.push(row);
+    if (refused.length > shown) refused.shift()?.remove();
+  };
+
   const held = (from: Station, item: Item, data: Uint8Array) => {
     const row = make("li", "item");
     const thumb =
@@ -237,6 +259,7 @@ export async function station(
         held: (item, data) => {
           if (mine !== undefined) held(mine, item, data);
         },
+        blocked,
         warn: (text) => {
           warning.textContent = text;
           warning.hidden = false;

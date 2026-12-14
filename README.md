@@ -38,8 +38,9 @@ The station code comes from a station key (ADR 0002). A sender sends files only 
 code, so another sender who knows the code cannot pose as the station. A station is temporary by default. "Keep this
 code" keeps the code in the page address and the key in your password manager, so the same station opens again.
 
-A station takes 8 senders, 20 files per sender and 50 MB per file. The page tests run in Chromium and Firefox; Safari is
-not tested.
+A station takes 8 senders and 20 files per sender. A PDF may have 256 MB and 1000 pages; a JPEG or PNG may have 64 MB
+and 10000 × 10000 pixels (1 MB = 1 000 000 bytes). The station page shows each refused file with its reason. The page
+tests run in Chromium and Firefox; Safari is not tested.
 
 ## Command line: virtual IPP printer
 

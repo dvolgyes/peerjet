@@ -104,7 +104,12 @@ void test("a sender over the sender limit gets busy, a known token does not", ()
 });
 
 void test("offers above each limit are refused with a reason", () => {
-  const s = station({ bytes: 100, files: 2, held: 150, records: 3 });
+  const s = station({
+    bytes: { pdf: 100, jpeg: 100, png: 100 },
+    files: 2,
+    held: 150,
+    records: 3,
+  });
   s.receive("p1", hello(ta));
   s.receive("p2", hello(tb));
   const refused = (to: string, message: Control) => {
@@ -128,6 +133,31 @@ void test("offers above each limit are refused with a reason", () => {
   s.receive("p1", offer(5, 1));
   s.decide(ta, 5, "failed", "Damaged");
   refused("p1", offer(6, 1));
+});
+
+void test("by default a PDF may have 256 MB and an image 64 MB, and the refusal names the limit", () => {
+  const s = station();
+  s.receive("p1", hello(ta));
+  const answer = (file: number, bytes: number, kind: Kind) =>
+    s.receive("p1", offer(file, bytes, kind))[0]?.message;
+  assert.deepEqual(answer(1, 256_000_001, "pdf"), {
+    type: "refuse",
+    file: 1,
+    reason: "The PDF is larger than 256 MB",
+  });
+  assert.deepEqual(answer(2, 64_000_001, "png"), {
+    type: "refuse",
+    file: 2,
+    reason: "The PNG is larger than 64 MB",
+  });
+  assert.deepEqual(answer(3, 64_000_001, "jpeg"), {
+    type: "refuse",
+    file: 3,
+    reason: "The JPEG is larger than 64 MB",
+  });
+  assert.deepEqual(answer(4, 256_000_000, "pdf"), { type: "accept", file: 4 });
+  s.arrived("p1", 4);
+  assert.deepEqual(answer(5, 64_000_000, "png"), { type: "accept", file: 5 });
 });
 
 void test("a refused offer leaves no record, so the same file can be offered later", () => {

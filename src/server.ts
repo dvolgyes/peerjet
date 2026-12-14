@@ -17,6 +17,7 @@ import { iconPng } from "./icon.js";
 import { type Completed, Jobs } from "./jobs.js";
 import type { Log } from "./log.js";
 import { Spool } from "./spool.js";
+import { limits } from "./convert/types.js";
 
 export interface ServerOptions {
   name: string;
@@ -249,7 +250,7 @@ async function onRequest(
 
 /** Open the spool, recover stored jobs and start the IPP server. */
 export async function startPrinter(o: ServerOptions): Promise<Printer> {
-  const maxBytes = o.maxBytes ?? 100 * 1024 * 1024;
+  const maxBytes = o.maxBytes ?? 256_000_000;
   const spool = await Spool.open(o.spool);
   const jobs = new Jobs(
     spool,
@@ -258,11 +259,7 @@ export async function startPrinter(o: ServerOptions): Promise<Printer> {
       workers: 2,
       deadlineMs: o.deadlineMs ?? 120_000,
       openTimeoutMs: 60_000,
-      limits: {
-        maxPages: 500,
-        maxPageBytes: 256 * 1024 * 1024,
-        maxOutputPages: 10_000,
-      },
+      limits,
       history: 100,
     },
     o.log,
@@ -304,6 +301,7 @@ export async function startPrinter(o: ServerOptions): Promise<Printer> {
     uri,
     formats: o.formats,
     defaultMedia: o.defaultMedia ?? mediaList[0]!,
+    maxBytes,
   };
   const dnsSdName = o.advertise ? instance(o.name) : undefined;
   const advert =

@@ -5,8 +5,9 @@
  * setup under load (PLAN.md, increment 05), so each peer of a test runs here.
  * Arguments: the role (`station`, `sender` or `fake`), the relays as JSON,
  * and for `sender` and `fake` the station code; `station` also takes its
- * sender limit. A sender's `add NAME SIZE` sends random bytes after a PDF
- * header; `forge NAME SIZE` declares random bytes a PDF. Commands arrive as lines on stdin; events leave as lines on
+ * sender limit. A sender's `add NAME SIZE [KIND]` sends random bytes after
+ * the header of KIND (`pdf` by default); `forge NAME SIZE` declares random
+ * bytes a PDF. Commands arrive as lines on stdin; events leave as lines on
  * stdout that start with `@ `. The end of stdin makes the peer leave.
  */
 import { createHash, randomBytes } from "node:crypto";
@@ -15,7 +16,13 @@ import type { Relays } from "peer-file-send/p2p/config.js";
 import { backends } from "peer-file-send/cli/backend.js";
 import { createIdentity, join } from "peer-file-send/p2p/room.js";
 import { address, type Address, room } from "../core/code.js";
-import { type Control, type Outcome, version } from "../core/protocol.js";
+import {
+  type Control,
+  type Kind,
+  kinds,
+  type Outcome,
+  version,
+} from "../core/protocol.js";
 import { defaults } from "../core/queue.js";
 import { app, limit } from "./net.js";
 import { open as sender } from "./sender.js";
@@ -24,7 +31,11 @@ import { open as station } from "./station.js";
 type Run = (words: string[]) => void;
 
 const outcomes: readonly Outcome[] = ["printed", "declined", "failed"];
-const header = new TextEncoder().encode("%PDF-");
+const headers: Readonly<Record<Kind, Uint8Array>> = {
+  pdf: new TextEncoder().encode("%PDF-"),
+  jpeg: new Uint8Array([0xff, 0xd8, 0xff]),
+  png: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+};
 const [role = "", net = "{}", arg = ""] = process.argv.slice(2);
 const relays: Relays = JSON.parse(net);
 const polyfill = await backends["webrtc-node"]();
@@ -59,6 +70,7 @@ async function desk(senders: number, run: Run[]): Promise<() => Promise<void>> {
       events: {
         held: (item, data) => emit("held", item.token, item.file, hex(data)),
         warn: (text) => emit("warn", text),
+        blocked: (b) => emit("blocked", b.name, b.reason),
       },
     });
     leave = s.leave;
@@ -86,11 +98,12 @@ async function client(id: string, run: Run[]): Promise<() => Promise<void>> {
     },
   });
   emit("token", s.token);
-  run.push(([verb, name = "", size = "0"]) => {
-    if (verb !== "add" && verb !== "forge") return;
+  run.push(([verb, name = "", size = "0", word = "pdf"]) => {
+    const kind = kinds.find((k) => k === word);
+    if ((verb !== "add" && verb !== "forge") || kind === undefined) return;
     const data = new Uint8Array(randomBytes(Number(size)));
-    if (verb === "add") data.set(header);
-    emit("added", s.add({ name, kind: "pdf", data }), hex(data));
+    if (verb === "add") data.set(headers[kind]);
+    emit("added", s.add({ name, kind, data }), hex(data));
   });
   return () => s.leave();
 }

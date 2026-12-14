@@ -9,6 +9,7 @@ const cfg = {
   uri: "ipp://box.local:8631/ipp/print",
   formats: ["application/pdf", "image/jpeg"],
   defaultMedia: mediaList[0]!,
+  maxBytes: 256_000_000,
 };
 
 await test("the TXT record has the PWG 5100.14 keys in priority order and leaves out default values", () => {

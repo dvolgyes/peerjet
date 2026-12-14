@@ -100,10 +100,12 @@ arrives. The station never prints the same `(token, file)` twice; after a reconn
 files again and the station answers from its record with `held` or `result` (Folio rule "Never replay a print request
 automatically").
 
-**Station limits (defaults, configurable):** 8 senders, 20 queued files per sender, 50 MB per file, 500 pages per file,
-512 MB held in total, 500 files per sender in the life of the station (so offer and cancel cannot grow the record
-without bound). Above a limit the station refuses with a reason that the sender shows. The queue checks bytes; the
-converter checks pages.
+**Station limits (defaults, configurable):** 8 senders, 20 queued files per sender, 256 MB per PDF, 64 MB per JPEG or
+PNG, 10000 × 10000 pixels per image, 1000 pages per PDF, 512 MB held in total, 500 files per sender in the life of the
+station (so offer and cancel cannot grow the record without bound). MB means 1 000 000 bytes. The IPP printer uses the
+same file, pixel and page limits. Above a limit the station refuses with a reason that the sender shows, and the station
+page shows the file as "Not printed" with the same reason (the last 20 such files). The queue checks bytes; the
+converter checks pages and pixels.
 
 **Web station (Folio stages Connect, Select, Review, Confirm, Results).**
 
@@ -179,7 +181,7 @@ failed → aborted). The spool sink stays as `--spool DIR` for local use and tes
 | Boundary | Threat | Control | Check that fails without it |
 | -- | -- | -- | -- |
 | Code holder → printer | Unwanted prints (CLI prints with no popup) | Code secrecy as pfs ADR 0002; per-file and per-minute limits; stderr job log | Offers over each limit are refused |
-| Sender → station | Hostile or huge PDF/image, or a file that is not its offered kind | Size, page and held-byte limits before and during receive; the leading bytes must give the offered kind (the sender's own check only saves a transfer); pdf-lib checks; PNG pixel limit and bounded inflate; conversion off the UI thread; the page shows an image only after its conversion succeeded | Oversized offer, extra bytes, random bytes offered as a PDF, 501-page PDF, malformed PDF, a PNG over the pixel limit (no `img` on the page) or that inflates beyond its size |
+| Sender → station | Hostile or huge PDF/image, or a file that is not its offered kind | Size, page and held-byte limits before and during receive; the leading bytes must give the offered kind (the sender's own check only saves a transfer); pdf-lib checks; PNG pixel limit and bounded inflate; conversion off the UI thread; the page shows an image only after its conversion succeeded | Oversized offer, extra bytes, random bytes offered as a PDF, 1001-page PDF, malformed PDF, a PNG over the pixel limit (no `img` on the page) or that inflates beyond its size |
 | Sender → station | Replay or double print after reconnect | `(token, file)` record | Re-offer after reconnect gets the old result, no second print |
 | Sender → sender | A sender poses as the station and receives other senders' files | Key-bound code (ADR 0002): a sender talks only to the peer whose verified `userId` gives its code; station warns on a second station claim | A peer with another key that announces `role: station` gets no `hello`, token or file |
 | Sender → sender | IP exposure and messages in the full mesh | Senders ignore non-station peers; stated limit | A sender's message to another sender has no effect |

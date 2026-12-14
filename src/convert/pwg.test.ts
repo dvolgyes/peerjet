@@ -51,7 +51,13 @@ async function run(
       output: file(output),
       settings: { ...defaults, media: mediaList[0]!, ...opts },
       signal: new AbortController().signal,
-      limits: { maxPages: 10, maxPageBytes: 1 << 20, maxOutputPages: 20 },
+      limits: {
+        maxPages: 10,
+        maxPageBytes: 1 << 20,
+        maxOutputPages: 20,
+        maxImageBytes: 1 << 20,
+        maxImageSide: 1000,
+      },
     },
     input,
   );

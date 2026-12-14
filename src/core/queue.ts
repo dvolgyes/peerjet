@@ -5,6 +5,7 @@ import {
   type Outcome,
   version,
 } from "./protocol.js";
+import { names } from "./kind.js";
 
 /** Station limits (`PLAN.md`); `bytes` and `held` count file bytes. */
 export type Limits = {
@@ -12,8 +13,8 @@ export type Limits = {
   readonly senders: number;
   /** Files of one sender that are received or waiting for the operator. */
   readonly files: number;
-  /** Largest file. */
-  readonly bytes: number;
+  /** Largest file of each kind. */
+  readonly bytes: Readonly<Record<Kind, number>>;
   /** All files that are received or waiting, together. */
   readonly held: number;
   /** Files that one sender may offer in the life of the station, results included. */
@@ -23,7 +24,7 @@ export type Limits = {
 export const defaults: Limits = {
   senders: 8,
   files: 20,
-  bytes: 50_000_000,
+  bytes: { pdf: 256_000_000, jpeg: 64_000_000, png: 64_000_000 },
   held: 512_000_000,
   records: 500,
 };
@@ -151,6 +152,12 @@ export class Station {
     );
   }
 
+  /** The name that the sender on `peer` gave, if any. */
+  who(peer: string): string | undefined {
+    const token = this.#peers.get(peer);
+    return token === undefined ? undefined : this.#senders.get(token)?.name;
+  }
+
   #greet(peer: string, token: string, name?: string): Send[] {
     if (this.#peers.has(peer)) return [];
     const old = this.#peer(token);
@@ -172,7 +179,7 @@ export class Station {
     const sender = this.#sender(token);
     const entry = sender.files.get(offer.file);
     if (entry !== undefined) return this.#answer(peer, offer.file);
-    const reason = this.#refusal(sender, offer.bytes);
+    const reason = this.#refusal(sender, offer.bytes, offer.kind);
     if (reason !== undefined)
       return [
         { to: peer, message: { type: "refuse", file: offer.file, reason } },
@@ -194,13 +201,13 @@ export class Station {
     return [{ to: peer, message: { type: "accept", file } }];
   }
 
-  #refusal(sender: Sender, bytes: number): string | undefined {
+  #refusal(sender: Sender, bytes: number, kind: Kind): string | undefined {
     const states = [...sender.files.values()].map((e) => e.state);
     const open = states.filter((s) => s !== "done").length;
     if (sender.files.size >= this.#limits.records)
       return "Too many files from this sender";
-    if (bytes > this.#limits.bytes)
-      return `The file is larger than ${mb(this.#limits.bytes)}`;
+    if (bytes > this.#limits.bytes[kind])
+      return `The ${names[kind]} is larger than ${mb(this.#limits.bytes[kind])}`;
     if (states.includes("receiving")) return "Send one file at a time";
     if (open >= this.#limits.files)
       return "Too many files from this sender wait for the operator";

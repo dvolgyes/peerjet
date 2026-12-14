@@ -22,12 +22,7 @@ export type Reply =
     }
   | { readonly kind: "error"; readonly message: string };
 
-/** The limits of the IPP printer, which the station applies too. */
-export const limits: Limits = {
-  maxPages: 500,
-  maxPageBytes: 256 * 1024 * 1024,
-  maxOutputPages: 10_000,
-};
+export { limits } from "../convert/types.js";
 
 /** Converts `request` in a new worker; the request's bytes move to the worker. */
 export function convert(request: Request, timeout: number): Promise<Reply> {

@@ -1,3 +1,4 @@
+import { writeFile } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
 import { offline as test } from "peer-file-send/testing/fixtures.js";
 import { huge, pdf, png } from "./files.ts";
@@ -98,11 +99,37 @@ test("an image over the pixel limit fails at the station, and the station never 
     ]);
   await sender.locator("#send").click();
   const held = row(desk, "huge.png");
-  await expect(held).toContainText("Failed: PNG is too large", {
-    timeout: 30_000,
-  });
+  await expect(held).toContainText(
+    "Failed: PNG is larger than 10000 × 10000 pixels",
+    {
+      timeout: 30_000,
+    },
+  );
   await expect(held.locator("img")).toHaveCount(0);
   await expect(row(sender, "huge.png")).toContainText("Failed");
+});
+
+test("a file over its size limit shows its reason at the station and at its sender", async ({
+  context,
+}, info) => {
+  test.setTimeout(60_000);
+  const path = info.outputPath("big.png");
+  const big = Buffer.alloc(64_000_001);
+  png(1, 1).copy(big);
+  await writeFile(path, big);
+  const desk = await context.newPage();
+  const words = await station(desk);
+  const sender = await context.newPage();
+  await connect(sender, words, "./send/");
+  await sender.locator("#pick").setInputFiles(path);
+  await sender.locator("#send").click();
+  const reason = "The PNG is larger than 64 MB";
+  await expect(row(sender, "big.png")).toContainText(`Refused: ${reason}`, {
+    timeout: 30_000,
+  });
+  const shown = row(desk, "big.png");
+  await expect(shown).toContainText(`Not printed: ${reason}`);
+  await expect(shown.getByRole("button")).toHaveCount(0);
 });
 
 test("a kept station reopens with the same code after its key is entered", async ({
