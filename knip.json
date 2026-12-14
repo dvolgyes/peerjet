@@ -1,5 +1,11 @@
 {
-  "entry": ["src/**/*.test.ts", "src/**/*.fixture.ts"],
-  "project": ["src/**/*.ts"],
+  "entry": [
+    "src/**/*.test.ts",
+    "src/**/*.fixture.ts",
+    "src/web/main.ts",
+    "src/web/worker.ts",
+    "tests/browser/*.spec.ts"
+  ],
+  "project": ["src/**/*.ts", "scripts/**/*.mjs", "tests/**/*.ts"],
   "ignoreBinaries": ["pdftoppm"]
 }

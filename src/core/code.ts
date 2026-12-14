@@ -14,7 +14,7 @@ export type Address =
   | { readonly kind: "words"; readonly words: readonly string[] };
 
 const tag = "peerjet station code v1:";
-const count = 8;
+export const count = 8;
 
 async function digest(user: string): Promise<Uint8Array> {
   const data = new TextEncoder().encode(tag + user);
@@ -53,9 +53,14 @@ export async function room(at: Address): Promise<string> {
   return parsed.id;
 }
 
+/** The form of an address; undefined for a code of a size that a station never has. */
+export function formOf(at: Address): Form | undefined {
+  return at.kind === "words" ? "words" : bitsOf(at.id);
+}
+
 /** True when the station with user ID `user` has the address `at`. */
 export async function matches(at: Address, user: string): Promise<boolean> {
-  const form = at.kind === "words" ? "words" : bitsOf(at.id);
+  const form = formOf(at);
   if (form === undefined) return false;
   const own = await address(user, form);
   return own.kind === "code" && at.kind === "code"

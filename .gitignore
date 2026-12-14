@@ -134,3 +134,8 @@ AGENTS.local.md
 mnt/
 #PeerJet default spool
 /spool/
+!/src/web/icons/*.png
+#PeerJet page build and browser test output
+/site/
+/test-results/
+/playwright-report/

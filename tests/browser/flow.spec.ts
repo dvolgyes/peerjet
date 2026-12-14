@@ -1,0 +1,99 @@
+import { expect, type Page } from "@playwright/test";
+import { offline as test } from "peer-file-send/testing/fixtures.js";
+import { pdf, png } from "./files.ts";
+import { prints, record } from "./print.ts";
+
+async function station(page: Page): Promise<string> {
+  await record(page);
+  await page.goto("./");
+  await page.getByRole("button", { name: /Open a print station/ }).click();
+  await expect(page.locator("#station-state")).toHaveText("Listening");
+  const words = await page.locator("#station-words li").allTextContents();
+  expect(words).toHaveLength(8);
+  return words.join("-");
+}
+
+async function connect(page: Page, words: string): Promise<void> {
+  await page.goto(`./#${words}`);
+  await expect(page.locator("#sender-state")).toHaveText("Connected", {
+    timeout: 30_000,
+  });
+  await expect(page.locator("#sender-title")).toHaveText("Print station");
+}
+
+function row(page: Page, name: string) {
+  return page.locator(".item", { hasText: name });
+}
+
+test("two senders send files, and the station prints one and declines one", async ({
+  context,
+}) => {
+  test.setTimeout(90_000);
+  const desk = await context.newPage();
+  const words = await station(desk);
+  const first = await context.newPage();
+  const second = await context.newPage();
+  await connect(first, words);
+  await connect(second, words);
+
+  await first.locator("#pick").setInputFiles([
+    { name: "report.pdf", mimeType: "application/pdf", buffer: await pdf(2) },
+    { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hi") },
+  ]);
+  await expect(row(first, "notes.txt")).toContainText("Not sent");
+  await expect(first.locator("#send")).toHaveText("Send 1 file");
+  await first.locator("#send").click();
+  await second
+    .locator("#pick")
+    .setInputFiles([
+      { name: "photo.png", mimeType: "image/png", buffer: png(40, 30) },
+    ]);
+  await second.locator("#send").click();
+
+  const report = row(desk, "report.pdf");
+  await expect(report).toContainText("2 pages, ready to print", {
+    timeout: 30_000,
+  });
+  await expect(row(first, "report.pdf")).toContainText("At the station");
+  await report.getByRole("button", { name: "Print", exact: true }).click();
+  expect(await prints(desk)).toEqual(["report.pdf"]);
+  await report.getByRole("button", { name: "Printed" }).click();
+  await expect(row(first, "report.pdf")).toContainText("Printed");
+
+  const photo = row(desk, "photo.png");
+  await expect(photo).toContainText("1 page, ready to print", {
+    timeout: 30_000,
+  });
+  await expect(photo.locator("img.thumb")).toBeVisible();
+  await photo.getByRole("button", { name: "Decline" }).click();
+  await expect(row(second, "photo.png")).toContainText("Declined");
+  await expect(desk.locator("iframe.sheet")).toHaveCount(0);
+});
+
+test("a kept station reopens with the same code after its key is entered", async ({
+  context,
+}) => {
+  const desk = await context.newPage();
+  const words = await station(desk);
+  await desk.getByText("Keep this code").click();
+  await desk.getByLabel("Keep the code in this page's address").check();
+  const key = await desk.locator("#keep-key").inputValue();
+  expect(key).not.toBe("");
+  const kept = desk.url();
+  expect(new URL(kept).hash).toBe(`#station=${words}`);
+  await desk.close();
+
+  const again = await context.newPage();
+  await again.goto(kept);
+  await again.getByRole("textbox", { name: "Station key" }).fill("not a key");
+  await again.getByRole("button", { name: "Open the station" }).click();
+  await expect(again.locator("#unlock-error")).toHaveText(
+    "This is not a station key.",
+  );
+  await again.getByRole("textbox", { name: "Station key" }).fill(key);
+  await again.getByRole("button", { name: "Open the station" }).click();
+  await expect(again.locator("#station-state")).toHaveText("Listening");
+  expect(
+    (await again.locator("#station-words li").allTextContents()).join("-"),
+  ).toBe(words);
+});

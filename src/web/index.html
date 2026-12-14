@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta http-equiv="Content-Security-Policy" content="%CSP%" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="color-scheme" content="light dark" />
+    <title>peerjet</title>
+    <meta
+      name="theme-color"
+      content="#f8f7f3"
+      data-dark="#100f1f"
+      data-light="#f8f7f3"
+    />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="icons/apple-180.png" />
+    <meta name="apple-mobile-web-app-title" content="peerjet" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="stylesheet" href="style.css" />
+    <script src="theme.js"></script>
+    <!-- prettier-ignore -->
+    <script type="importmap">{}</script>
+    <script type="module" src="src/web/main.js"></script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="./">
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="7" fill="#19182e" />
+          <path fill="#fff" d="M9 5h10l5 5v17H9z" />
+          <path fill="#c9c0f5" d="M19 5v5h5z" />
+          <path fill="#593ee2" d="m4 17 17-6-6 16-3-7z" />
+          <path fill="#a7f5d4" d="m12 20 9-9-6 9z" />
+        </svg>
+        peerjet
+      </a>
+      <span class="tools">
+        <button id="install" type="button" aria-controls="install-hint" hidden>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3v12m-5-5 5 5 5-5M5 21h14" />
+          </svg>
+          <span>Install app</span>
+        </button>
+        <button
+          id="help"
+          type="button"
+          aria-label="How it works"
+          aria-haspopup="dialog"
+          aria-controls="help-dialog"
+        >
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M9.2 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4.5M12 18h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0"
+            />
+          </svg>
+        </button>
+        <button id="theme" type="button" aria-label="Switch to dark theme">
+          <svg class="icon sun" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0"
+            />
+          </svg>
+          <svg class="icon moon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z" />
+          </svg>
+        </button>
+      </span>
+    </header>
+    <p class="hint" id="install-hint" hidden>
+      To install, open the browser's Share menu, then choose Add to Home Screen.
+    </p>
+    <dialog id="help-dialog" aria-labelledby="help-title">
+      <form method="dialog" class="top">
+        <h2 id="help-title">How it works</h2>
+        <button type="submit" aria-label="Close the help">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 6l12 12M18 6 6 18" />
+          </svg>
+        </button>
+      </form>
+      <p>
+        The computer next to the printer opens a print station. Phones and other
+        computers scan its QR code and send PDF, JPEG and PNG files to it.
+      </p>
+      <p>
+        Public relays only help the devices find each other. The files go
+        directly from device to device, encrypted by WebRTC. A sender sends only
+        to the device that holds the station key, which the station code comes
+        from.
+      </p>
+      <p>
+        The station shows each file before it prints. The operator prints it
+        with the browser's print dialog, or declines it, and the sender sees the
+        result. Printed means that the operator confirmed the print; the page
+        cannot see the paper.
+      </p>
+      <p>
+        Sender names are not verified. Files stay in the station's memory only
+        until the operator decides.
+      </p>
+      <p>
+        The source code and a command-line station are
+        <a
+          href="https://github.com/dvolgyes/peerjet"
+          target="_blank"
+          rel="noopener noreferrer"
+          >on GitHub</a
+        >.
+      </p>
+      <h3>Licences</h3>
+      <div class="licenses" id="licenses"><p>Loading the licence list.</p></div>
+      <form method="dialog">
+        <button class="primary" type="submit">Close</button>
+      </form>
+    </dialog>
+
+    <main>
+      <section id="home" class="home">
+        <h1 tabindex="-1">Print from any device<span>.</span></h1>
+        <p>
+          Open a print station on the computer next to the printer. Send files
+          to it from a phone or another computer.
+        </p>
+        <div class="entries">
+          <button class="entry ink" id="open-station" type="button">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M7 9V3h10v6M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v7H7z"
+              />
+            </svg>
+            <strong>Open a print station</strong>
+            <small>On the computer that prints</small>
+          </button>
+          <button class="entry" id="open-sender" type="button">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 4l17 8-17 8 3-8zm3 8h14" />
+            </svg>
+            <strong>Send to a printer</strong>
+            <small>Scan the code of a print station</small>
+          </button>
+        </div>
+      </section>
+
+      <section id="unlock" class="card ink" hidden>
+        <div class="role"><span>Print station</span></div>
+        <h1 tabindex="-1">Reopen the station</h1>
+        <p>
+          This link keeps a station code. Enter the station key that you kept,
+          and the station opens with the same code.
+        </p>
+        <form id="unlock-form">
+          <label for="unlock-key">Station key</label>
+          <input
+            id="unlock-key"
+            type="password"
+            autocomplete="current-password"
+            spellcheck="false"
+            required
+          />
+          <p class="warning" id="unlock-error" role="alert" hidden></p>
+          <div class="action">
+            <button type="button" id="unlock-new">Open with a new code</button>
+            <button class="primary" type="submit">Open the station</button>
+          </div>
+        </form>
+      </section>
+
+      <section id="station" class="card ink" hidden>
+        <div class="role">
+          <span
+            ><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M7 9V3h10v6M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v7H7z"
+              /></svg
+            >Print station</span
+          >
+          <span class="state" id="station-state" data-state="off"
+            >Starting</span
+          >
+        </div>
+        <label class="name" for="station-name">Station name</label>
+        <input
+          class="name"
+          id="station-name"
+          maxlength="64"
+          spellcheck="false"
+          value="Print station"
+        />
+        <div class="qr">
+          <svg
+            id="station-qr"
+            role="img"
+            aria-label="QR code of the sender link"
+            viewBox="0 0 1 1"
+          >
+            <path />
+          </svg>
+        </div>
+        <div class="toggle" role="radiogroup" aria-label="Station code">
+          <button
+            type="button"
+            role="radio"
+            data-form="words"
+            aria-checked="true"
+          >
+            8 words
+          </button>
+          <button
+            type="button"
+            role="radio"
+            data-form="128"
+            aria-checked="false"
+          >
+            128-bit code
+          </button>
+        </div>
+        <ol class="words" id="station-words"></ol>
+        <p class="code" id="station-code" hidden></p>
+        <div class="links">
+          <button type="button" id="copy-code">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M9 9h11v11H9zM5 15H4V4h11v1" /></svg
+            >Copy code
+          </button>
+          <button type="button" id="copy-link">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1m2 4a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"
+              /></svg
+            >Copy link
+          </button>
+        </div>
+        <p class="warning" id="station-warning" role="alert" hidden></p>
+        <h2>Queue</h2>
+        <p class="empty" id="queue-empty">
+          No files yet. Senders scan the QR code to send files here.
+        </p>
+        <ul class="queue" id="queue"></ul>
+        <details id="keep">
+          <summary>Keep this code</summary>
+          <label class="switch"
+            ><input type="checkbox" id="keep-on" /> Keep the code in this page's
+            address</label
+          >
+          <div id="keep-key-box" hidden>
+            <p>
+              Bookmark this page. To reopen the station with the same code, the
+              page asks for this key. Anyone with the key can act as this
+              station, so keep it secret.
+            </p>
+            <label for="keep-key">Station key</label>
+            <input
+              id="keep-key"
+              type="password"
+              readonly
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <div class="action">
+              <button type="button" id="copy-key">Copy the key</button>
+              <button type="button" id="new-code">Make a new code</button>
+            </div>
+          </div>
+        </details>
+        <p class="fine awake" hidden>
+          The screen stays on while the station is open.
+        </p>
+      </section>
+
+      <section id="sender" class="card" hidden data-stage="connect">
+        <div class="role">
+          <span
+            ><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 4l17 8-17 8 3-8zm3 8h14" /></svg
+            >Sender</span
+          >
+          <span class="state" id="sender-state" data-state="off"
+            >Disconnected</span
+          >
+        </div>
+        <div class="stage" data-for="connect">
+          <h1 tabindex="-1">Connect to a printer</h1>
+          <p>Scan the QR code on the print station.</p>
+          <button class="primary big" type="button" id="scan-start">
+            Scan QR code<svg
+              class="icon"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <path d="M4 8V4h4m8 0h4v4m0 8v4h-4M8 20H4v-4M4 12h16" />
+            </svg>
+          </button>
+          <button class="quiet" type="button" id="type-start">
+            Enter code manually
+          </button>
+        </div>
+        <div class="stage" data-for="scan">
+          <h1 tabindex="-1">Scan the QR code</h1>
+          <div class="viewfinder">
+            <video id="video" muted playsinline></video>
+          </div>
+          <p class="fine" id="scan-status" role="status">Starting the camera</p>
+          <button class="quiet" type="button" id="scan-type">
+            Enter code manually
+          </button>
+        </div>
+        <div class="stage" data-for="type">
+          <h1 tabindex="-1">Enter the station code</h1>
+          <form id="type-form">
+            <label for="type-code"
+              >The 8 words or the code that the station shows</label
+            >
+            <input
+              id="type-code"
+              autocomplete="off"
+              autocapitalize="none"
+              spellcheck="false"
+              required
+            />
+            <p class="warning" id="type-error" role="alert" hidden></p>
+            <div class="action">
+              <button type="button" id="type-back">Back</button>
+              <button class="primary" type="submit">Connect</button>
+            </div>
+          </form>
+        </div>
+        <div class="stage" data-for="send">
+          <h1 id="sender-title" tabindex="-1">Connecting to the station</h1>
+          <p class="warning" id="sender-warning" role="alert" hidden></p>
+          <input
+            id="pick"
+            type="file"
+            multiple
+            accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+            hidden
+          />
+          <button type="button" id="pick-button" class="pick">
+            Choose files<small>PDF, JPEG or PNG</small>
+          </button>
+          <ul class="files" id="files"></ul>
+          <button class="primary big" type="button" id="send" hidden>
+            Send
+          </button>
+        </div>
+      </section>
+    </main>
+    <p id="toast" role="status"></p>
+    <noscript
+      ><p class="fine">
+        This page needs JavaScript to make the direct connection.
+      </p></noscript
+    >
+  </body>
+</html>

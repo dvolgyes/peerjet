@@ -613,7 +613,7 @@ repos:
     hooks:
       - id: tsc
         name: tsc (type check)
-        entry: npx --no-install tsc --noEmit
+        entry: npm run --silent typecheck
         language: system
         files: (^|/)(package(-lock)?\.json|tsconfig\.json|.*\.(ts|mts|cts))$
         pass_filenames: false

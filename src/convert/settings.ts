@@ -7,8 +7,11 @@ export interface Media {
   y: number;
 }
 
+/** ISO A4, the media of the station page. */
+export const a4: Media = { key: "iso_a4_210x297mm", x: 21000, y: 29700 };
+
 export const mediaList: readonly Media[] = [
-  { key: "iso_a4_210x297mm", x: 21000, y: 29700 },
+  a4,
   { key: "na_letter_8.5x11in", x: 21590, y: 27940 }, // gitleaks:allow
 ];
 
