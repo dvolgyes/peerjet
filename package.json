@@ -36,7 +36,7 @@
     "bonjour-service": "1.4.4",
     "commander": "15.1.0",
     "pdf-lib": "1.17.1",
-    "peer-file-send": "0.3.1"
+    "peer-file-send": "0.3.2"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",
