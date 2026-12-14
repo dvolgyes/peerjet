@@ -139,3 +139,6 @@ mnt/
 /site/
 /test-results/
 /playwright-report/
+
+# Written only by the release (scripts/shrinkwrap.mjs)
+npm-shrinkwrap.json

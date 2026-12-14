@@ -35,6 +35,7 @@ This document is the reference plan for all stages; update it when a decision ch
 | 18 | pfs web parts (2026-12-14) | pfs exports all its page parts, the page build, the licence inventory and the test helpers in one release, before increment 6. |
 | 19 | Hub packages (2026-12-14) | `ws` and `mqtt-packet` are regular pfs dependencies, not optional peers. |
 | 20 | Shipped shrinkwrap (2026-12-14) | pfs publishes a shrinkwrap with only the runtime tree; the repository keeps the full file. |
+| 24 | peerjet shrinkwrap (2026-12-14) | peerjet also publishes a runtime shrinkwrap and pins its direct dependencies to exact versions. The repository keeps `package-lock.json`; the release writes the shrinkwrap from it (`scripts/shrinkwrap.mjs`). An install takes all 8 WebRTC platform builds and keeps the pfs packages nested: npm installs every entry of a shipped shrinkwrap and nothing else, so a cut file gives 0 builds (tested in pfs). |
 
 Earlier open questions 6 (`orientation-requested` for PDF/PWG) and 7 (TLA+ timing) stay open; 7 is placed in the release
 increment below.

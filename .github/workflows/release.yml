@@ -50,9 +50,10 @@ jobs:
         run: npm ci
       - name: Verify the registry signatures and attestations of the installed packages
         run: npm audit signatures
-      - name: Build the package tarball
+      - name: Build the package tarball, with the shrinkwrap cut to the runtime tree
         run: |
           npm run build
+          node scripts/shrinkwrap.mjs
           mkdir pkg
           npm pack --pack-destination pkg
       - name: Check that the installed package reports the version
