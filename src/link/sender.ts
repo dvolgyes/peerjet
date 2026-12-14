@@ -56,6 +56,10 @@ interface Entry extends File {
   cancelled: boolean;
   /** Its bytes are on the way, so a result waits until the send ends. */
   moving: boolean;
+  /** Some of its bytes went out, so the station may have it: only the station can decline it. */
+  sent: boolean;
+  /** It is held, but the station may have restarted since: offer it again. */
+  stale: boolean;
   result?: { readonly outcome: Outcome; readonly reason?: string };
 }
 
@@ -70,6 +74,8 @@ function final(state: State): boolean {
 /**
  * Opens a sender session to the station at `address`. Only the peer whose verified user ID gives that address is the
  * station; the session sends nothing to any other peer. Files go one at a time, each after the station accepts it.
+ * After each greeting the sender offers its held files again, one at a time, and sends a file again if the station
+ * restarted and lost it.
  */
 export async function open(o: Options): Promise<Sender> {
   const token = o.token ?? newToken();
@@ -105,11 +111,13 @@ export async function open(o: Options): Promise<Sender> {
   const pump = () => {
     if (station === undefined || ended) return;
     const live = [...files.values()].some(
-      (e) => e.state === "sending" || (e.state === "queued" && e.offered),
+      (e) => e.state === "sending" || e.offered,
     );
     if (live) return;
     const first = [...files].find(
-      ([, e]) => e.state === "queued" && !e.cancelled,
+      ([, e]) =>
+        !e.cancelled &&
+        (e.state === "queued" || (e.state === "held" && e.stale)),
     );
     if (first !== undefined) offer(...first);
   };
@@ -127,6 +135,7 @@ export async function open(o: Options): Promise<Sender> {
     const own = line;
     set(file, e, "sending");
     e.moving = true;
+    e.sent = true;
     const source = {
       read: (offset: number, length: number) =>
         Promise.resolve(e.data.subarray(offset, offset + length)),
@@ -161,11 +170,13 @@ export async function open(o: Options): Promise<Sender> {
     const e = files.get(m.file);
     if (e === undefined || final(e.state)) return;
     e.offered = false;
-    if (m.type === "accept" && e.state === "queued") {
+    if (m.type === "accept" && (e.state === "queued" || e.state === "held")) {
+      e.stale = false;
       void transfer(m.file, e);
       return;
     }
     if (m.type === "held") {
+      e.stale = false;
       if (e.state === "queued") set(m.file, e, "held");
       pump();
       return;
@@ -195,7 +206,7 @@ export async function open(o: Options): Promise<Sender> {
     for (const [file, e] of files) {
       if (final(e.state)) continue;
       if (e.cancelled) post({ type: "cancel", file });
-      else if (e.state === "held") offer(file, e);
+      else if (e.state === "held") e.stale = true;
     }
     pump();
   };
@@ -264,6 +275,8 @@ export async function open(o: Options): Promise<Sender> {
         offered: false,
         cancelled: false,
         moving: false,
+        sent: false,
+        stale: false,
       });
       o.events.state(n, "queued");
       pump();
@@ -273,7 +286,7 @@ export async function open(o: Options): Promise<Sender> {
       const e = files.get(file);
       if (e === undefined || final(e.state) || e.cancelled) return;
       e.cancelled = true;
-      if (e.state === "queued" && !e.offered)
+      if (e.state === "queued" && !e.offered && !e.sent)
         set(file, e, "declined", "Cancelled by the sender");
       else post({ type: "cancel", file });
     },

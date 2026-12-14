@@ -7,7 +7,9 @@
  * and for `sender` and `fake` the station code; `station` also takes its
  * sender limit. A sender's `add NAME SIZE [KIND]` sends random bytes after
  * the header of KIND (`pdf` by default); `forge NAME SIZE` declares random
- * bytes a PDF. Commands arrive as lines on stdin; events leave as lines on
+ * bytes a PDF, and `cancel FILE` withdraws a file. A station takes `open`,
+ * `close` (it can open again with the same key) and `decide TOKEN FILE
+ * OUTCOME`. Commands arrive as lines on stdin; events leave as lines on
  * stdout that start with `@ `. The end of stdin makes the peer leave.
  */
 import { createHash, randomBytes } from "node:crypto";
@@ -82,6 +84,7 @@ async function desk(senders: number, run: Run[]): Promise<() => Promise<void>> {
   };
   run.push(([verb]) => {
     if (verb === "open") void open();
+    if (verb === "close") void leave().then(() => emit("closed"));
   });
   return () => leave();
 }
@@ -99,6 +102,7 @@ async function client(id: string, run: Run[]): Promise<() => Promise<void>> {
   });
   emit("token", s.token);
   run.push(([verb, name = "", size = "0", word = "pdf"]) => {
+    if (verb === "cancel") s.cancel(Number(name));
     const kind = kinds.find((k) => k === word);
     if ((verb !== "add" && verb !== "forge") || kind === undefined) return;
     const data = new Uint8Array(randomBytes(Number(size)));

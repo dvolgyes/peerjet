@@ -39,7 +39,8 @@ This document is the reference plan for all stages; update it when a decision ch
 | 26 | Published PDF (2026-12-14) | Publishing `NNNN.pdf` commits the job. Cancel-Job is refused once publishing starts; recovery completes an unfinished job whose PDF exists (`tla/JobSpool.tla`). |
 
 Earlier open questions 6 (`orientation-requested` for PDF/PWG) and 7 (TLA+ timing) stay open; 7 is placed in the release
-increment below.
+increment below. Open question 27: after a station restart, does the sender send a held file again (now), or show it as
+lost?
 
 ## Architecture
 
@@ -96,9 +97,14 @@ on the pfs control action (JSON, 8 KiB limit, validator before use):
 Bytes: one file at a time per sender, on the pfs negotiated data channel of that peer's connection, with the pfs window,
 `end {bytes, digest}` and `done`. A transfer that a disconnect breaks starts again from zero, so the offer has no
 `transfer` value; the station frees its bytes when the connection ends, or when a new connection with the same token
-arrives. The station never prints the same `(token, file)` twice; after a reconnect the sender offers its unfinished
-files again and the station answers from its record with `held` or `result` (Folio rule "Never replay a print request
-automatically").
+arrives. In one station life, the station never prints the same `(token, file)` twice; after a reconnect the sender
+offers its unfinished files again and the station answers from its record with `held` or `result` (Folio rule "Never
+replay a print request automatically"). The sender offers these files one at a time, like new files. A station that
+restarts with the same key has no records: it accepts such a file as new, and the sender sends it again, so the operator
+sees it again; if the restart lost a `printed` result, the operator can print it twice (TLC finds this trace; open
+question 27). The station answers a cancel of a file that it does not know with a `declined` result and keeps no record
+of it. A file whose bytes went out can only be cancelled by the station, because the station may hold it; the sender
+declines a file by itself only if no byte of it went out.
 
 **Station limits (defaults, configurable):** 8 senders, 20 queued files per sender, 256 MB per PDF, 64 MB per JPEG or
 PNG, 10000 × 10000 pixels per image, 1000 pages per PDF, 512 MB held in total, 500 files per sender in the life of the
@@ -304,9 +310,25 @@ Each ends with `pre-commit run --all` and one commit per repository; nothing is 
 09. **IPP bridge** (later): `peerjet ipp --station CODE`. Check: `ipptool` print-job → CLI station → fake `lp`; the IPP
     job state follows the result.
 
-10. **Release preparation:** README with limits and accepted risks, TLA+ model of the station queue (many senders,
-    reconnects, no double print, every file gets one result), your decision on the security review. The IPP job spool
-    already has its model: `tla/check.sh` runs `tla/JobSpool.tla` and its mutants.
+10. **Release preparation:** README with limits and accepted risks, your decision on the security review. The IPP job
+    spool and the station protocol have their models: `tla/check.sh` runs `tla/JobSpool.tla`, `tla/StationLink.tla` and
+    their mutants.
+
+    `tla/StationLink.tla` (2026-12-14) models senders, one station, dropped connections, broken transfers and station
+    restarts (the page reloads with the same key), with the size, file and sender limits left out. Its properties: no
+    refusal from the protocol itself; a sender shows only an outcome that the station gave, or a cancel of a file that
+    the station never had; such a cancelled file is never printed; one transfer at a time on a line; a file arrives once
+    in a station life; the station watchdog fires only on a line that a fault broke; and every file ends (`Settles`).
+    TLC checks 1 sender with 2 files and 2 faults (about 400 000 states, 30 s) and 2 senders with 1 file each and 2
+    faults (about 900 000 states, 2 min); 2 senders with 2 files each did not finish in 15 min (4.9 million states, no
+    error). The model found 4 defects in the code, and each is now a mutant that `check.sh` must see fail: `localcancel`
+    (after a dropped connection the sender showed "Cancelled" for a file that the station held and could print), `burst`
+    (after a restart the sender offered every held file at once and its next file was refused), `ignore` (the sender
+    ignored the accept of a held file, so the station waited 30 s and failed it) and `silent` (the station did not
+    answer a cancel of a file that it did not know, so the file never ended). `link/link.test.ts` checks the restart,
+    the cancel during a restart, a sender killed during a transfer (the station frees its place, about 10 s later, and
+    takes the next sender) and a station killed during a transfer (the sender queues the file again). The `localcancel`
+    race needs a connection that drops between the last byte and `done`; only the model checks it.
 
 ## pfs transition (done, 2026-12-14)
 

@@ -62,7 +62,8 @@ type Sender = {
 /**
  * The station state machine, with no I/O: each method changes the state and returns the messages to send.
  * A sender is known by the token of its `hello`, so its record survives a reconnect; the station answers a file it
- * already has from that record and never accepts it twice. A transfer that a disconnect breaks starts again from zero.
+ * already has from that record and never accepts it twice, and declines a cancelled file it does not know without
+ * recording it. A transfer that a disconnect breaks starts again from zero.
  */
 export class Station {
   readonly #limits: Limits;
@@ -218,7 +219,18 @@ export class Station {
 
   #cancel(peer: string, token: string, file: number): Send[] {
     const entry = this.#sender(token).files.get(file);
-    if (entry === undefined) return [];
+    if (entry === undefined)
+      return [
+        {
+          to: peer,
+          message: {
+            type: "result",
+            file,
+            outcome: "declined",
+            reason: "Cancelled by the sender",
+          },
+        },
+      ];
     if (entry.state === "done") return this.#answer(peer, file);
     return this.decide(token, file, "declined", "Cancelled by the sender");
   }

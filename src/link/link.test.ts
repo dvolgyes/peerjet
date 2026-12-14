@@ -10,6 +10,7 @@ import { RelayHub } from "peer-file-send/testing/hub.js";
 import { impostor } from "./station.js";
 
 const wait = 45_000;
+const big = 100_000_000;
 const fixture = fileURLToPath(new URL("peer.fixture.js", import.meta.url));
 
 async function relays(t: TestContext): Promise<Relays> {
@@ -34,6 +35,8 @@ async function until(check: () => boolean, what: string): Promise<void> {
 interface Peer {
   readonly send: (line: string) => void;
   readonly all: (verb: string) => string[][];
+  /** Ends the process at once, as a crash or a closed laptop lid does. */
+  readonly kill: () => void;
 }
 
 async function peer(
@@ -63,7 +66,11 @@ async function peer(
   const all = (verb: string) =>
     events.filter(([v]) => v === verb).map(([, ...rest]) => rest);
   await until(() => all("ready").length > 0, `${role} ready`);
-  return { send: (line) => child.stdin.write(`${line}\n`), all };
+  return {
+    send: (line) => child.stdin.write(`${line}\n`),
+    all,
+    kill: () => child.kill("SIGKILL"),
+  };
 }
 
 function code(station: Peer): string {
@@ -112,6 +119,87 @@ void test("three senders in parallel: every file arrives byte-equal and once, ev
   }
   assert.equal(desk.all("held").length, 6);
   assert.deepEqual(desk.all("warn"), []);
+});
+
+void test("after the station restarts with the same key, its sender sends the held files again, one at a time", async (t) => {
+  const net = await relays(t);
+  const desk = await peer(t, net, "station", "8");
+  desk.send("open");
+  const c = await peer(t, net, "sender", code(desk));
+  c.send("add a.pdf 1000");
+  c.send("add b.pdf 1000");
+  await until(() => desk.all("held").length === 2, "the first two files");
+  await until(() => state(c, "2") === "held", "the second file held");
+  desk.send("close");
+  await until(() => desk.all("closed").length === 1, "the station closed");
+  desk.send("open");
+  await until(() => c.all("station").length === 2, "the second greeting");
+  c.send("add c.pdf 1000");
+  await until(() => desk.all("held").length === 5, "every file again");
+  await until(() => state(c, "3") === "held", "the third file held");
+  const held = desk.all("held").map(([, file, hash]) => `${file} ${hash}`);
+  assert.deepEqual(held.slice(2, 4), held.slice(0, 2));
+  assert.equal(held[4]?.split(" ")[0], "3");
+  assert.deepEqual(
+    c.all("state").filter(([, s]) => s === "refused" || s === "failed"),
+    [],
+  );
+});
+
+void test("a file cancelled while the station restarts ends declined", async (t) => {
+  const net = await relays(t);
+  const desk = await peer(t, net, "station", "8");
+  desk.send("open");
+  const c = await peer(t, net, "sender", code(desk));
+  c.send("add a.pdf 1000");
+  await until(() => state(c, "1") === "held", "the file held");
+  desk.send("close");
+  await until(() => desk.all("closed").length === 1, "the station closed");
+  c.send("cancel 1");
+  desk.send("open");
+  await until(() => state(c, "1") === "declined", "the file declined");
+});
+
+void test("a sender that dies during a transfer frees its place, and the next sender's file arrives", async (t) => {
+  const net = await relays(t);
+  const desk = await peer(t, net, "station", "1");
+  desk.send("open");
+  const gone = await peer(t, net, "sender", code(desk));
+  gone.send(`add big.pdf ${big}`);
+  await until(() => state(gone, "1") === "sending", "the transfer started");
+  gone.kill();
+  const deadline = Date.now() + wait;
+  let busy = 0;
+  for (;;) {
+    assert.ok(Date.now() < deadline, "the station kept the dead sender");
+    // oxlint-disable-next-line no-await-in-loop
+    const c = await peer(t, net, "sender", code(desk));
+    c.send("add a.pdf 1000");
+    // oxlint-disable-next-line no-await-in-loop
+    await until(
+      () => state(c, "1") === "held" || c.all("busy").length > 0,
+      "an answer",
+    );
+    if (state(c, "1") === "held") break;
+    busy += 1;
+    // oxlint-disable-next-line no-await-in-loop
+    await sleep(1000);
+  }
+  assert.equal(desk.all("held").length, 1);
+  t.diagnostic(`busy answers before the station freed the place: ${busy}`);
+  assert.deepEqual(desk.all("warn"), []);
+});
+
+void test("a station that dies during a transfer leaves its sender's file queued for the next station", async (t) => {
+  const net = await relays(t);
+  const desk = await peer(t, net, "station", "8");
+  desk.send("open");
+  const c = await peer(t, net, "sender", code(desk));
+  c.send(`add big.pdf ${big}`);
+  await until(() => state(c, "1") === "sending", "the transfer started");
+  desk.kill();
+  await until(() => state(c, "1") === "queued", "the file queued again");
+  assert.deepEqual(c.all("problem"), []);
 });
 
 void test("a file that is not its declared kind or over its size limit is not held, and both sides see why", async (t) => {

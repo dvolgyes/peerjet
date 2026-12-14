@@ -192,7 +192,10 @@ void test("cancel ends a file with a declined result and frees its bytes", () =>
     s.receive("p1", { type: "cancel", file: 1 }),
     reply("p1", cancelled),
   );
-  assert.deepEqual(s.receive("p1", { type: "cancel", file: 9 }), []);
+  assert.deepEqual(
+    s.receive("p1", { type: "cancel", file: 9 }),
+    reply("p1", { ...cancelled, file: 9 }),
+  );
   s.receive("p1", offer(2, 100));
   s.arrived("p1", 2);
   s.receive("p1", { type: "cancel", file: 2 });
