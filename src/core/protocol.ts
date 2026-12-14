@@ -4,6 +4,17 @@
  * The file bytes travel on the peer-file-send data channel, which has its own messages.
  */
 
+import {
+  count,
+  type Fields,
+  fields,
+  isToken,
+  member,
+  text,
+} from "peer-file-send/core/check.js";
+
+export { token } from "peer-file-send/core/check.js";
+
 export const version = 1;
 
 export const limits = {
@@ -59,44 +70,6 @@ export type Control =
   | { readonly type: "refuse"; readonly file: number; readonly reason: string }
   | { readonly type: "busy" };
 
-/** A new sender token: 16 bytes from the platform CSPRNG in base64url. */
-export function token(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  return btoa(String.fromCharCode(...bytes))
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replace(/=+$/, "");
-}
-
-type Fields = Readonly<Record<string, unknown>>;
-
-function isFields(value: unknown): value is Fields {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    Object.getPrototypeOf(value) === Object.prototype
-  );
-}
-
-function count(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-}
-
-function text(value: unknown, max: number): value is string {
-  return typeof value === "string" && value.length <= max;
-}
-
-function isToken(value: unknown): value is string {
-  return typeof value === "string" && /^[A-Za-z0-9_-]{22}$/.test(value);
-}
-
-function member<T extends string>(
-  list: readonly T[],
-  value: unknown,
-): value is T {
-  return list.some((x) => x === value);
-}
-
 function hello(m: Fields): Hello | undefined {
   const { version: v, role, name, token: t } = m;
   if (!count(v)) return undefined;
@@ -129,8 +102,8 @@ function result(m: Fields): Result | undefined {
 }
 
 export function control(value: unknown): Control | undefined {
-  if (!isFields(value)) return undefined;
-  const m = value;
+  const m = fields(value);
+  if (m === undefined) return undefined;
   switch (m.type) {
     case "hello":
       return hello(m);

@@ -6,7 +6,7 @@ import { type TestContext, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import type { Relays } from "peer-file-send/p2p/config.js";
-import { RelayHub } from "../../../peer-file-send/dist/tests/relay-hub/hub.js";
+import { RelayHub } from "peer-file-send/testing/hub.js";
 import { impostor } from "./station.js";
 
 const wait = 45_000;
