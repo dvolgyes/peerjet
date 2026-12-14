@@ -103,10 +103,17 @@ export async function open(o: Options): Promise<Station> {
     );
   };
 
-  const take = (peer: string, offer: Offer): Send[] => {
+  const take = async (
+    peer: string,
+    offer: Offer,
+    accept: readonly Send[],
+  ): Promise<void> => {
     const l = line(peer);
-    if (l === undefined)
-      return queue.failed(peer, offer.file, "The sender left");
+    if (l === undefined || !(await l.open)) {
+      drop(peer);
+      post(queue.failed(peer, offer.file, "The sender left"));
+      return;
+    }
     const data = new Uint8Array(offer.bytes);
     let stored = 0;
     const sink = {
@@ -118,10 +125,9 @@ export async function open(o: Options): Promise<Station> {
         return Promise.resolve(undefined);
       },
     };
-    void receive(l, { sink, bytes: offer.bytes, chain: chain(sha256) }).then(
-      (got) => settle(peer, offer, data, got),
-    );
-    return [];
+    const got = receive(l, { sink, bytes: offer.bytes, chain: chain(sha256) });
+    post(accept);
+    settle(peer, offer, data, await got);
   };
 
   current = await join<Control>({
@@ -158,11 +164,12 @@ export async function open(o: Options): Promise<Station> {
           return;
         }
         const sends = queue.receive(peer, m);
-        const taken =
-          m.type === "offer" && sends.some((s) => s.message.type === "accept")
-            ? take(peer, m)
-            : [];
-        post(taken.length > 0 ? taken : sends);
+        if (
+          m.type === "offer" &&
+          sends.some((s) => s.message.type === "accept")
+        )
+          void take(peer, m, sends);
+        else post(sends);
       },
       problem: (text) => o.events.warn(text),
     },

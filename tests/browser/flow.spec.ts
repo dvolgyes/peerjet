@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { offline as test } from "peer-file-send/testing/fixtures.js";
 import { pdf, png } from "./files.ts";
+import { late } from "./late.ts";
 import { prints, record } from "./print.ts";
 
 async function station(page: Page): Promise<string> {
@@ -96,4 +97,22 @@ test("a kept station reopens with the same code after its key is entered", async
   expect(
     (await again.locator("#station-words li").allTextContents()).join("-"),
   ).toBe(words);
+});
+
+test("a sender's file arrives when the station's file channel reports open late", async ({
+  context,
+}) => {
+  const desk = await context.newPage();
+  await late(desk, 500);
+  const words = await station(desk);
+  const phone = await context.newPage();
+  await connect(phone, words);
+  await phone
+    .locator("#pick")
+    .setInputFiles([
+      { name: "photo.png", mimeType: "image/png", buffer: png(40, 30) },
+    ]);
+  await phone.locator("#send").click();
+  await expect(row(desk, "photo.png")).toContainText("1 page, ready to print");
+  await expect(row(phone, "photo.png")).toContainText("At the station");
 });
