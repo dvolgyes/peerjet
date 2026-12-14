@@ -23,6 +23,8 @@ export const limits = {
   /** Longest station or sender display name. */
   label: 64,
   reason: 200,
+  /** Longest message that a sender adds to a file. */
+  note: 300,
 } as const;
 
 const kinds = ["pdf", "jpeg", "png"] as const;
@@ -46,13 +48,14 @@ type Hello =
       readonly name?: string;
     };
 
-/** `file` is a number that the sender picks and never reuses for another file. */
+/** `file` is a number that the sender picks and never reuses for another file; `note` is the sender's message. */
 export type Offer = {
   readonly type: "offer";
   readonly file: number;
   readonly name: string;
   readonly bytes: number;
   readonly kind: Kind;
+  readonly note?: string;
 };
 
 type Result = {
@@ -83,12 +86,17 @@ function hello(m: Fields): Hello | undefined {
 }
 
 function offer(m: Fields): Offer | undefined {
-  const { file, name, bytes, kind } = m;
-  return count(file) &&
-    text(name, limits.name) &&
-    count(bytes) &&
-    member(kinds, kind)
-    ? { type: "offer", file, name, bytes, kind }
+  const { file, name, bytes, kind, note } = m;
+  if (
+    !count(file) ||
+    !text(name, limits.name) ||
+    !count(bytes) ||
+    !member(kinds, kind)
+  )
+    return undefined;
+  if (note === undefined) return { type: "offer", file, name, bytes, kind };
+  return text(note, limits.note)
+    ? { type: "offer", file, name, bytes, kind, note }
     : undefined;
 }
 

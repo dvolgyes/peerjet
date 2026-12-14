@@ -80,8 +80,10 @@ on the pfs control action (JSON, 8 KiB limit, validator before use):
 - `hello {version, role: station|sender, name?, token?}`: the station sends its display name; a sender sends a random
   128-bit `token` that stays the same across its reconnects. A sender greets only the peer whose verified `userId` gives
   its code (ADR 0002), so no other peer gets its token or its files.
-- `offer {file, name, bytes, kind}`: sender to station, one per file; `file` is a sender-local number that the sender
-  never reuses; `kind` is `pdf`, `jpeg` or `png`.
+- `offer {file, name, bytes, kind, note?}`: sender to station, one per file; `file` is a sender-local number that the
+  sender never reuses; `kind` is `pdf`, `jpeg` or `png`; `note` is an optional message of at most 300 UTF-16 units that
+  the station shows next to the file. A station that does not know `note` drops it, so the field needs no new protocol
+  version.
 - `accept {file}` / `refuse {file, reason}`: the station accepts within its limits (decision 9) and refuses with a
   reason otherwise. A refused offer leaves no record, so the sender can offer the file again later.
 - `held {file}`: the answer to a new offer of a file that the station holds and the operator has not decided yet.
@@ -182,7 +184,7 @@ failed → aborted). The spool sink stays as `--spool DIR` for local use and tes
 | Sender → sender | A sender poses as the station and receives other senders' files | Key-bound code (ADR 0002): a sender talks only to the peer whose verified `userId` gives its code; station warns on a second station claim | A peer with another key that announces `role: station` gets no `hello`, token or file |
 | Sender → sender | IP exposure and messages in the full mesh | Senders ignore non-station peers; stated limit | A sender's message to another sender has no effect |
 | Station key | Key theft from the page, the address, the process list or a file | Key only in memory, a password field or a file of mode 0600; never in the address or an argument | Kept-mode address holds only the code; a group-readable key file is refused |
-| Peer → UI / terminal | Markup or escapes in names | `textContent` only; pfs `text.ts` | Names with HTML and ANSI escapes |
+| Peer → UI / terminal | Markup or escapes in names and notes | `textContent` only; pfs `text.ts`; note length limit | Names with HTML and ANSI escapes; a note with HTML shows as text; an over-long note refuses the offer |
 | Kept code | Bookmark or synced history leaks the code | Opt-in only, fragment only, "New code" rotates | Without the switch the fragment is gone after load |
 | CLI → OS | Command injection through printer or file name | `spawn` with an argument array, `--`, printer name from `lpstat` | Printer name `x;rm`, file name `-o foo` |
 | IPP bridge | Remote use of the local printer | Binds `127.0.0.1` by default (as now) | — |

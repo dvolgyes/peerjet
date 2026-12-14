@@ -56,6 +56,20 @@ void test("an accepted file waits for the operator, and the result goes to its s
   assert.deepEqual(s.waiting(), []);
 });
 
+void test("the note of an offer reaches the operator with its file", () => {
+  const s = station();
+  s.receive("p1", hello(ta));
+  s.receive("p1", {
+    type: "offer",
+    file: 1,
+    name: "f1.pdf",
+    bytes: 10,
+    kind: "pdf",
+    note: "Two copies, please",
+  });
+  assert.equal(s.arrived("p1", 1)?.note, "Two copies, please");
+});
+
 void test("a file gets one result: a second decision does nothing", () => {
   const s = station();
   s.receive("p1", hello(ta));

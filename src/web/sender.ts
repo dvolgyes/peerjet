@@ -33,6 +33,7 @@ interface Picked {
   readonly kind: Kind;
   readonly row: HTMLLIElement;
   readonly note: HTMLElement;
+  readonly message: HTMLInputElement;
 }
 
 interface Row {
@@ -151,7 +152,13 @@ export function sender(page: Page): Sending {
       return;
     }
     note.textContent = "Ready";
-    const entry: Picked = { file, kind, row, note };
+    const message = make("input", "message");
+    message.type = "text";
+    message.maxLength = sizes.note;
+    message.placeholder = "Message (optional)";
+    message.setAttribute("aria-label", "Message for the station");
+    row.append(message);
+    const entry: Picked = { file, kind, row, note, message };
     picked.push(entry);
     row.append(
       button("Remove", () => {
@@ -171,14 +178,18 @@ export function sender(page: Page): Sending {
     const batch = picked.splice(0);
     count();
     page.awake(true);
-    for (const { file, kind, row, note } of batch) {
+    for (const { file, kind, row, note, message } of batch) {
       row.querySelector("button")?.remove();
+      const said = message.value.trim().slice(0, sizes.note);
+      if (said === "") message.remove();
+      else message.replaceWith(make("small", "said", said));
       // oxlint-disable-next-line no-await-in-loop -- one file at a time in memory, in the order the sender chose
       const data = new Uint8Array(await file.arrayBuffer());
       const n = session.add({
         name: file.name.slice(0, sizes.name),
         kind,
         data,
+        ...(said === "" ? {} : { note: said }),
       });
       const own = session;
       const cancel = button("Cancel", () => own.cancel(n));

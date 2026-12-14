@@ -38,6 +38,7 @@ export type Item = {
   readonly bytes: number;
   readonly kind: Kind;
   readonly sender?: string;
+  readonly note?: string;
 };
 
 type Entry =
@@ -176,7 +177,7 @@ export class Station {
       return [
         { to: peer, message: { type: "refuse", file: offer.file, reason } },
       ];
-    const { file, name, bytes, kind } = offer;
+    const { file, name, bytes, kind, note } = offer;
     sender.files.set(file, {
       state: "receiving",
       item: {
@@ -186,6 +187,7 @@ export class Station {
         bytes,
         kind,
         ...(sender.name === undefined ? {} : { sender: sender.name }),
+        ...(note === undefined ? {} : { note }),
       },
     });
     this.#reserved += bytes;

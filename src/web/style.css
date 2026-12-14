@@ -676,6 +676,22 @@ label.name {
   grid-row: 1 / span 3;
 }
 
+.files .item input.message {
+  grid-column: 1 / -1;
+  min-height: 40px;
+  padding: 8px 12px;
+}
+
+.item .note,
+.files .item small.said {
+  margin: 4px 0 0;
+  padding-left: 10px;
+  border-left: 3px solid currentcolor;
+  font-style: italic;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 .thumb {
   width: 56px;
   height: 56px;

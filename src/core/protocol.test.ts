@@ -20,6 +20,10 @@ void test("valid messages pass with only their known fields", () => {
       { type: "offer", file: 3, name: "a.pdf", bytes: 10, kind: "pdf" },
     ],
     [
+      { type: "offer", file: 3, name: "a", bytes: 1, kind: "png", note: "A4" },
+      { type: "offer", file: 3, name: "a", bytes: 1, kind: "png", note: "A4" },
+    ],
+    [
       { type: "accept", file: 0 },
       { type: "accept", file: 0 },
     ],
@@ -76,6 +80,15 @@ void test("invalid messages are refused", () => {
     { type: "offer", file: 1, name: "a", bytes: -1, kind: "pdf" },
     { type: "offer", file: 1, name: "a", bytes: 1, kind: "pwg" },
     { type: "offer", file: 1, name: "a", bytes: 1 },
+    { type: "offer", file: 1, name: "a", bytes: 1, kind: "pdf", note: 7 },
+    {
+      type: "offer",
+      file: 1,
+      name: "a",
+      bytes: 1,
+      kind: "pdf",
+      note: "x".repeat(limits.note + 1),
+    },
     { type: "accept" },
     { type: "accept", file: "1" },
     { type: "refuse", file: 1 },

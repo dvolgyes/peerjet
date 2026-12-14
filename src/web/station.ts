@@ -193,6 +193,7 @@ export async function station(
     text.append(
       make("strong", "", item.name),
       make("small", "", `${size(item.bytes)}${who}`),
+      ...(item.note === undefined ? [] : [make("p", "note", item.note)]),
       status,
     );
     const actions = make("div", "actions");

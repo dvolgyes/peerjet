@@ -51,6 +51,9 @@ test("two senders send files, and the station prints one and declines one", asyn
   ]);
   await expect(row(first, "notes.txt")).toContainText("Not sent");
   await expect(first.locator("#send")).toHaveText("Send 1 file");
+  await row(first, "report.pdf")
+    .getByRole("textbox", { name: "Message for the station" })
+    .fill("<b>Two</b> copies, please");
   await first.locator("#send").click();
   await second
     .locator("#pick")
@@ -63,6 +66,7 @@ test("two senders send files, and the station prints one and declines one", asyn
   await expect(report).toContainText("2 pages, ready to print", {
     timeout: 30_000,
   });
+  await expect(report.locator(".note")).toHaveText("<b>Two</b> copies, please");
   await expect(row(first, "report.pdf")).toContainText("At the station");
   await report.getByRole("button", { name: "Print", exact: true }).click();
   expect(await prints(desk)).toEqual(["report.pdf"]);

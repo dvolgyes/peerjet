@@ -38,6 +38,7 @@ interface File {
   readonly name: string;
   readonly kind: Kind;
   readonly data: Uint8Array<ArrayBuffer>;
+  readonly note?: string;
 }
 
 export interface Sender {
@@ -97,6 +98,7 @@ export async function open(o: Options): Promise<Sender> {
       name: e.name,
       bytes: e.data.length,
       kind: e.kind,
+      ...(e.note === undefined ? {} : { note: e.note }),
     });
   };
 
