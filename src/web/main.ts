@@ -9,7 +9,12 @@ import { createIdentity, importIdentity } from "peer-file-send/p2p/room.js";
 import { Awake, screenLock } from "peer-file-send/web/awake.js";
 import { help } from "peer-file-send/web/help.js";
 import { installable } from "peer-file-send/web/install.js";
-import { choose, follow, storage } from "peer-file-send/web/prefs.js";
+import {
+  choose,
+  follow,
+  type Store,
+  storage,
+} from "peer-file-send/web/prefs.js";
 import { type Address, type Form, formOf, matches } from "../core/code.js";
 import { byId } from "./dom.js";
 import { parse, read } from "./fragment.js";
@@ -22,6 +27,22 @@ type View = (typeof views)[number];
 function show(view: View): void {
   for (const name of views) byId(name).hidden = name !== view;
   byId(view).querySelector<HTMLElement>("h1")?.focus();
+}
+
+/** The tab's session storage, which the browser clears when the tab closes, if the page may use it. */
+function tab(app: string): Store | undefined {
+  let s: Storage;
+  try {
+    s = sessionStorage;
+  } catch {
+    return undefined;
+  }
+  const at = (name: string) => `${app}.${name}`;
+  return {
+    get: (name) => s.getItem(at(name)),
+    set: (name, value) => s.setItem(at(name), value),
+    remove: (name) => s.removeItem(at(name)),
+  };
 }
 
 async function start(): Promise<void> {
@@ -71,7 +92,12 @@ async function start(): Promise<void> {
   );
   addEventListener("hashchange", () => location.reload());
 
-  const page = { store, tell, awake: keep("station") };
+  const page = {
+    store,
+    session: tab("peerjet"),
+    tell,
+    awake: keep("station"),
+  };
   const operate = async (form: Form, kept: boolean, key = createIdentity()) => {
     show("station");
     await station(page, await key, form, kept);

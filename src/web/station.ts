@@ -1,6 +1,8 @@
 /**
  * The station view: it opens a print station session, shows its code, converts each held file in a worker, and
  * prints it through the browser (ADR 0001). The page shows an image only after its conversion checked it. The operator decides each file; the decision goes to its sender.
+ * The tab keeps the decisions and the hashes of started prints for an hour (`core/past.ts`): a reloaded station
+ * answers its senders from them, and the page warns before it prints the same file again.
  */
 
 import { defaults as relays, stun } from "peer-file-send/p2p/config.js";
@@ -14,6 +16,14 @@ import { size } from "peer-file-send/web/progress.js";
 import { draw } from "peer-file-send/web/draw.js";
 import { a4, defaults as job } from "../convert/settings.js";
 import type { Address, Form } from "../core/code.js";
+import {
+  add,
+  decisions,
+  digest,
+  type Mark,
+  parse,
+  printed,
+} from "../core/past.js";
 import { limits as sizes, type Outcome } from "../core/protocol.js";
 import { defaults as limits, type Item } from "../core/queue.js";
 import { names } from "../core/kind.js";
@@ -26,6 +36,8 @@ import { Sheet } from "./print.js";
 /** What the station view needs from the page. */
 export interface Page {
   readonly store: Store | undefined;
+  /** Storage that ends with the tab. */
+  readonly session: Store | undefined;
   readonly tell: (text: string) => void;
   readonly awake: (on: boolean) => void;
 }
@@ -39,6 +51,7 @@ interface Entry {
   readonly thumb?: string;
   readonly mark: HTMLElement;
   data: Uint8Array<ArrayBuffer> | undefined;
+  hash?: string;
   sheet?: Sheet;
   done: boolean;
 }
@@ -83,6 +96,21 @@ export async function station(
   let session: Station | undefined;
   let at: Address | undefined;
   let line: Promise<void> = Promise.resolve();
+  let marks = parse(page.session?.get("marks") ?? null, Date.now());
+  const save = (next: Mark[]) => {
+    marks = next;
+    if (next.length === 0) page.session?.remove("marks");
+    else page.session?.set("marks", JSON.stringify(next));
+  };
+  const note = (e: Entry, part: Omit<Mark, "at" | "token" | "file">) =>
+    save(
+      add(
+        marks,
+        { token: e.item.token, file: e.item.file, ...part },
+        Date.now(),
+      ),
+    );
+  setInterval(() => save(parse(JSON.stringify(marks), Date.now())), 60_000);
 
   name.value = page.store?.get("name") ?? name.value;
   keepOn.checked = keep;
@@ -123,6 +151,7 @@ export async function station(
   const finish = (e: Entry, outcome: Outcome, reason?: string) => {
     if (e.done) return;
     e.done = true;
+    note(e, { outcome, ...(reason === undefined ? {} : { reason }) });
     e.session.decide(e.item.token, e.item.file, outcome, reason);
     e.sheet?.close();
     if (e.thumb !== undefined) URL.revokeObjectURL(e.thumb);
@@ -135,7 +164,8 @@ export async function station(
 
   const decline = (e: Entry) => button("Decline", () => finish(e, "declined"));
 
-  const printed = (e: Entry, sheet: Sheet) => {
+  const print = (e: Entry, sheet: Sheet) => {
+    if (e.hash !== undefined) note(e, { hash: e.hash });
     if (!sheet.print())
       page.tell(
         "The browser did not open the print dialog. Print from the new tab.",
@@ -143,8 +173,27 @@ export async function station(
     e.status.textContent = "Did it print?";
     e.actions.replaceChildren(
       decline(e),
-      button("Print again", () => sheet.print()),
+      button("Print again", () => print(e, sheet)),
       button("Printed", () => finish(e, "printed"), "primary"),
+    );
+  };
+
+  const check = async (e: Entry) => {
+    const data = e.data;
+    if (e.done || data === undefined) return;
+    e.hash = await digest(data);
+    const since = printed(marks, e.hash, Date.now());
+    if (since === undefined) return;
+    const time = new Date(since).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    e.status.before(
+      make(
+        "p",
+        "warning",
+        `A print of this file started here at ${time}. Check the printer before you print it again.`,
+      ),
     );
   };
 
@@ -179,7 +228,7 @@ export async function station(
     e.actions.replaceChildren(
       decline(e),
       button("Preview", () => sheet.open()),
-      button("Print", () => printed(e, sheet), "primary"),
+      button("Print", () => print(e, sheet), "primary"),
     );
   };
 
@@ -239,7 +288,7 @@ export async function station(
     entries.push(e);
     queue.prepend(row);
     empty.hidden = true;
-    line = line.then(() => prepare(e));
+    line = line.then(() => check(e)).then(() => prepare(e));
   };
 
   const start = async () => {
@@ -253,6 +302,7 @@ export async function station(
       form,
       ...(label === "" ? {} : { name: label }),
       limits,
+      past: decisions(marks),
       relays,
       stun,
       events: {

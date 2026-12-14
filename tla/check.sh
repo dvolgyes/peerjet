@@ -21,6 +21,7 @@ runs=(
 	"StationLink_burst StationLink NoRefusal"
 	"StationLink_silent StationLink Settles"
 	"StationLink_ignore StationLink NoWait"
+	"StationLink_forget StationLink NoReprint"
 )
 status=0
 for run in "${runs[@]}"; do

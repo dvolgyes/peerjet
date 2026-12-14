@@ -7,9 +7,9 @@
  * and for `sender` and `fake` the station code; `station` also takes its
  * sender limit. A sender's `add NAME SIZE [KIND]` sends random bytes after
  * the header of KIND (`pdf` by default); `forge NAME SIZE` declares random
- * bytes a PDF, and `cancel FILE` withdraws a file. A station takes `open`,
- * `close` (it can open again with the same key) and `decide TOKEN FILE
- * OUTCOME`. Commands arrive as lines on stdin; events leave as lines on
+ * bytes a PDF, and `cancel FILE` withdraws a file. A station takes `open
+ * [TOKEN FILE OUTCOME]` (with a decision that its page stored), `close` (it
+ * can open again with the same key) and `decide TOKEN FILE OUTCOME`. Commands arrive as lines on stdin; events leave as lines on
  * stdout that start with `@ `. The end of stdin makes the peer leave.
  */
 import { createHash, randomBytes } from "node:crypto";
@@ -25,7 +25,7 @@ import {
   type Outcome,
   version,
 } from "../core/protocol.js";
-import { defaults } from "../core/queue.js";
+import { type Decision, defaults } from "../core/queue.js";
 import { app, limit } from "./net.js";
 import { open as sender } from "./sender.js";
 import { open as station } from "./station.js";
@@ -62,8 +62,9 @@ async function desk(senders: number, run: Run[]): Promise<() => Promise<void>> {
   const at = await address(identity.userId, 128);
   emit("address", at.kind === "code" ? at.id : at.words.join("-"));
   let leave = idle;
-  const open = async (): Promise<void> => {
+  const open = async (past: Decision[]): Promise<void> => {
     const s = await station({
+      past,
       ...base,
       identity,
       form: 128,
@@ -82,8 +83,12 @@ async function desk(senders: number, run: Run[]): Promise<() => Promise<void>> {
         s.decide(token, Number(file), outcome, "x");
     });
   };
-  run.push(([verb]) => {
-    if (verb === "open") void open();
+  run.push(([verb, token = "", file = "", word]) => {
+    const outcome = outcomes.find((o) => o === word);
+    if (verb === "open")
+      void open(
+        outcome === undefined ? [] : [{ token, file: Number(file), outcome }],
+      );
     if (verb === "close") void leave().then(() => emit("closed"));
   });
   return () => leave();

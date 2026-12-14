@@ -37,10 +37,10 @@ This document is the reference plan for all stages; update it when a decision ch
 | 20 | Shipped shrinkwrap (2026-12-14) | pfs publishes a shrinkwrap with only the runtime tree; the repository keeps the full file. |
 | 24 | peerjet shrinkwrap (2026-12-14) | peerjet also publishes a runtime shrinkwrap and pins its direct dependencies to exact versions. The repository keeps `package-lock.json`; the release writes the shrinkwrap from it (`scripts/shrinkwrap.mjs`). An install takes all 8 WebRTC platform builds and keeps the pfs packages nested: npm installs every entry of a shipped shrinkwrap and nothing else, so a cut file gives 0 builds (tested in pfs). |
 | 26 | Published PDF (2026-12-14) | Publishing `NNNN.pdf` commits the job. Cancel-Job is refused once publishing starts; recovery completes an unfinished job whose PDF exists (`tla/JobSpool.tla`). |
+| 27 | Reprint guard (2026-12-14) | A station reload must not bring a printed file back to the operator without a warning. The station tab keeps the operator's decisions and the SHA-256 of each file whose print started, for 1 hour, in session storage; the queue answers re-offers from the decisions, and the page warns before a second print of the same file. The sender never sends a hash, and the station never prints from a stored file. |
 
 Earlier open questions 6 (`orientation-requested` for PDF/PWG) and 7 (TLA+ timing) stay open; 7 is placed in the release
-increment below. Open question 27: after a station restart, does the sender send a held file again (now), or show it as
-lost?
+increment below.
 
 ## Architecture
 
@@ -100,11 +100,13 @@ Bytes: one file at a time per sender, on the pfs negotiated data channel of that
 arrives. In one station life, the station never prints the same `(token, file)` twice; after a reconnect the sender
 offers its unfinished files again and the station answers from its record with `held` or `result` (Folio rule "Never
 replay a print request automatically"). The sender offers these files one at a time, like new files. A station that
-restarts with the same key has no records: it accepts such a file as new, and the sender sends it again, so the operator
-sees it again; if the restart lost a `printed` result, the operator can print it twice (TLC finds this trace; open
-question 27). The station answers a cancel of a file that it does not know with a `declined` result and keeps no record
-of it. A file whose bytes went out can only be cancelled by the station, because the station may hold it; the sender
-declines a file by itself only if no byte of it went out.
+reloads with the same key keeps only the decisions that its tab stored in the last hour (decision 27): it answers a file
+with a stored decision from it, and it accepts any other file as new, so the sender sends it again and the operator sees
+it again. If the print of that file started before the reload, the page shows when, and asks the operator to check the
+printer first. The tab clears the marks when it closes, and each mark leaves 1 hour after it was made. The station
+answers a cancel of a file that it does not know with a `declined` result and keeps no record of it. A file whose bytes
+went out can only be cancelled by the station, because the station may hold it; the sender declines a file by itself
+only if no byte of it went out.
 
 **Station limits (defaults, configurable):** 8 senders, 20 queued files per sender, 256 MB per PDF, 64 MB per JPEG or
 PNG, 10000 × 10000 pixels per image, 1000 pages per PDF, 512 MB held in total, 500 files per sender in the life of the
@@ -315,20 +317,23 @@ Each ends with `pre-commit run --all` and one commit per repository; nothing is 
     their mutants.
 
     `tla/StationLink.tla` (2026-12-14) models senders, one station, dropped connections, broken transfers and station
-    restarts (the page reloads with the same key), with the size, file and sender limits left out. Its properties: no
-    refusal from the protocol itself; a sender shows only an outcome that the station gave, or a cancel of a file that
-    the station never had; such a cancelled file is never printed; one transfer at a time on a line; a file arrives once
-    in a station life; the station watchdog fires only on a line that a fault broke; and every file ends (`Settles`).
-    TLC checks 1 sender with 2 files and 2 faults (about 400 000 states, 30 s) and 2 senders with 1 file each and 2
-    faults (about 900 000 states, 2 min); 2 senders with 2 files each did not finish in 15 min (4.9 million states, no
+    restarts (the page reloads with the same key and keeps the stored decisions), with the size, file and sender limits
+    left out. Its properties: no refusal from the protocol itself; a sender shows only an outcome that the station gave,
+    or a cancel of a file that the station never had; such a cancelled file is never printed; one transfer at a time on
+    a line; a file arrives once in a station life; the station watchdog fires only on a line that a fault broke; a
+    printed file never comes back to the operator, also after a restart (`NoReprint`); and every file ends (`Settles`).
+    TLC checks 1 sender with 2 files and 2 faults (about 116 000 states, 10 s) and 2 senders with 1 file each and 2
+    faults (about 360 000 states, 40 s); 2 senders with 2 files each did not finish in 14 min (4.5 million states, no
     error). The model found 4 defects in the code, and each is now a mutant that `check.sh` must see fail: `localcancel`
     (after a dropped connection the sender showed "Cancelled" for a file that the station held and could print), `burst`
     (after a restart the sender offered every held file at once and its next file was refused), `ignore` (the sender
     ignored the accept of a held file, so the station waited 30 s and failed it) and `silent` (the station did not
-    answer a cancel of a file that it did not know, so the file never ended). `link/link.test.ts` checks the restart,
-    the cancel during a restart, a sender killed during a transfer (the station frees its place, about 10 s later, and
-    takes the next sender) and a station killed during a transfer (the sender queues the file again). The `localcancel`
-    race needs a connection that drops between the last byte and `done`; only the model checks it.
+    answer a cancel of a file that it did not know, so the file never ended). A fifth mutant, `forget`, is a restart
+    without the stored decisions (decision 27): it breaks `NoReprint`. `link/link.test.ts` checks the restart, a restart
+    with a stored decision, the cancel during a restart, a sender killed during a transfer (the station frees its place,
+    about 10 s later, and takes the next sender) and a station killed during a transfer (the sender queues the file
+    again). The `localcancel` race needs a connection that drops between the last byte and `done`; only the model checks
+    it.
 
 ## pfs transition (done, 2026-12-14)
 

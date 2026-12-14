@@ -30,7 +30,7 @@ export const limits = {
 export const kinds = ["pdf", "jpeg", "png"] as const;
 export type Kind = (typeof kinds)[number];
 
-const outcomes = ["printed", "declined", "failed"] as const;
+export const outcomes = ["printed", "declined", "failed"] as const;
 export type Outcome = (typeof outcomes)[number];
 
 type Hello =

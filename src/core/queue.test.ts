@@ -327,3 +327,33 @@ void test("a broken transfer ends its file as failed and frees its bytes; a held
   );
   assert.deepEqual(s.failed("p9", 2, "unknown"), []);
 });
+
+void test("a station that starts from stored decisions answers their files from them and takes the others", () => {
+  const s = new Station(defaults, [
+    { token: ta, file: 1, outcome: "printed" },
+    { token: ta, file: 2, outcome: "declined", reason: "No paper" },
+  ]);
+  s.receive("p1", hello(ta));
+  assert.deepEqual(
+    s.receive("p1", offer(1)),
+    reply("p1", { type: "result", file: 1, outcome: "printed" }),
+  );
+  assert.deepEqual(
+    s.receive("p1", { type: "cancel", file: 2 }),
+    reply("p1", {
+      type: "result",
+      file: 2,
+      outcome: "declined",
+      reason: "No paper",
+    }),
+  );
+  assert.deepEqual(
+    s.receive("p1", offer(3)),
+    reply("p1", { type: "accept", file: 3 }),
+  );
+  s.receive("p2", hello(tb));
+  assert.deepEqual(
+    s.receive("p2", offer(1)),
+    reply("p2", { type: "accept", file: 1 }),
+  );
+});

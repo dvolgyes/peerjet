@@ -160,6 +160,21 @@ void test("a file cancelled while the station restarts ends declined", async (t)
   await until(() => state(c, "1") === "declined", "the file declined");
 });
 
+void test("a station that restarts with a stored decision answers its sender from it and does not take the file again", async (t) => {
+  const net = await relays(t);
+  const desk = await peer(t, net, "station", "8");
+  desk.send("open");
+  const c = await peer(t, net, "sender", code(desk));
+  c.send("add a.pdf 1000");
+  await until(() => state(c, "1") === "held", "the file held");
+  const [token = ""] = desk.all("held")[0] ?? [];
+  desk.send("close");
+  await until(() => desk.all("closed").length === 1, "the station closed");
+  desk.send(`open ${token} 1 printed`);
+  await until(() => state(c, "1") === "printed", "the stored result");
+  assert.equal(desk.all("held").length, 1);
+});
+
 void test("a sender that dies during a transfer frees its place, and the next sender's file arrives", async (t) => {
   const net = await relays(t);
   const desk = await peer(t, net, "station", "1");

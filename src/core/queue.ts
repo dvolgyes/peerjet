@@ -42,6 +42,14 @@ export type Item = {
   readonly note?: string;
 };
 
+/** An operator's decision that the station page stored, so that the queue answers its file after a reload. */
+export type Decision = {
+  readonly token: string;
+  readonly file: number;
+  readonly outcome: Outcome;
+  readonly reason?: string;
+};
+
 type Entry =
   | { readonly state: "receiving" | "held"; readonly item: Item }
   | {
@@ -63,7 +71,8 @@ type Sender = {
  * The station state machine, with no I/O: each method changes the state and returns the messages to send.
  * A sender is known by the token of its `hello`, so its record survives a reconnect; the station answers a file it
  * already has from that record and never accepts it twice, and declines a cancelled file it does not know without
- * recording it. A transfer that a disconnect breaks starts again from zero.
+ * recording it. A transfer that a disconnect breaks starts again from zero. A queue that starts from stored decisions
+ * answers their files as if it had decided them.
  */
 export class Station {
   readonly #limits: Limits;
@@ -71,8 +80,14 @@ export class Station {
   readonly #senders = new Map<string, Sender>();
   #reserved = 0;
 
-  constructor(limits: Limits) {
+  constructor(limits: Limits, past: readonly Decision[] = []) {
     this.#limits = limits;
+    for (const { token, file, outcome, reason } of past)
+      this.#sender(token).files.set(file, {
+        state: "done",
+        outcome,
+        ...(reason === undefined ? {} : { reason }),
+      });
   }
 
   /** Handles one validated control message from a peer. */

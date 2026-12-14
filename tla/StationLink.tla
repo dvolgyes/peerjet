@@ -11,9 +11,11 @@
 (* side whose peer does not take part fails after 30 s.                    *)
 (*                                                                         *)
 (* The environment can drop a connection, break a transfer, or restart    *)
-(* the station, which forgets every record (the station page reloads with *)
-(* the same key), MaxFaults times in all.  A dropped connection comes     *)
-(* back.  The operator decides every held file.  The size, file and       *)
+(* the station (the station page reloads with the same key), MaxFaults    *)
+(* times in all.  A restart keeps only the operator's decisions, which    *)
+(* the page stores for an hour; the model assumes that each sender comes  *)
+(* back within that hour.  A dropped connection comes back.  The operator *)
+(* decides every held file.  The size, file and                           *)
 (* sender limits are left out, so a refusal can only come from the        *)
 (* protocol.                                                               *)
 (*                                                                         *)
@@ -21,7 +23,7 @@
 (* only when no message is on the way that would start the transfer.      *)
 (*                                                                         *)
 (* `Bug` names one fix to take out again: "localcancel", "burst",         *)
-(* "silent" or "ignore"; "none" models the code.                          *)
+(* "silent", "ignore" or "forget"; "none" models the code.                *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences
 
@@ -49,6 +51,7 @@ VARIABLES
     greeted,   \* the station took the sender's hello on this connection
     cs, sc,    \* control channels
     rec,       \* station: the queue record of the file
+    kept,      \* station: the operator's decision that the page stored, or "none"
     rx,        \* station: the file it receives on the line, or 0
     tx,        \* sender: the file it sends on the line, or 0
     txok,      \* sender: the station confirmed every byte of `tx`
@@ -58,7 +61,7 @@ VARIABLES
     clash,     \* history: a transfer started while the line had one
     idle       \* history: the station watchdog fired on a line that no fault broke
 
-vars == <<st, offered, cancelled, moving, res, sent, stale, local, conn, greeted, cs, sc, rec, rx, tx, txok,
+vars == <<st, offered, cancelled, moving, res, sent, stale, local, conn, greeted, cs, sc, rec, kept, rx, tx, txok,
           faults, decided, helds, clash, idle>>
 
 Msg(t, f) == [t |-> t, f |-> f, o |-> "none"]
@@ -73,6 +76,7 @@ TypeOK ==
     /\ moving \in [Senders -> [Files -> BOOLEAN]]
     /\ res \in [Senders -> [Files -> Outcomes \cup {"none"}]]
     /\ rec \in [Senders -> [Files -> {"none", "receiving", "held"} \cup Outcomes]]
+    /\ kept \in [Senders -> [Files -> {"none"} \cup Outcomes]]
     /\ rx \in [Senders -> 0..F] /\ tx \in [Senders -> 0..F]
     /\ faults \in 0..MaxFaults
 
@@ -84,7 +88,7 @@ Init ==
     /\ res = [s \in Senders |-> [f \in Files |-> "none"]]
     /\ conn = [s \in Senders |-> FALSE] /\ greeted = conn
     /\ cs = [s \in Senders |-> <<>>] /\ sc = cs
-    /\ rec = [s \in Senders |-> [f \in Files |-> "none"]]
+    /\ rec = [s \in Senders |-> [f \in Files |-> "none"]] /\ kept = rec
     /\ rx = [s \in Senders |-> 0] /\ tx = rx /\ txok = conn
     /\ faults = 0
     /\ decided = [s \in Senders |-> [f \in Files |-> {}]]
@@ -115,7 +119,7 @@ Add(s, f) ==
        IN /\ st' = [st EXCEPT ![s] = r]
           /\ offered' = [offered EXCEPT ![s] = PumpO(s, r, offered[s], stale[s])]
           /\ cs' = [cs EXCEPT ![s] = PumpQ(s, r, offered[s], stale[s], @)]
-    /\ UNCHANGED <<cancelled, moving, res, sent, stale, local, conn, greeted, sc, rec, rx, tx, txok, faults,
+    /\ UNCHANGED <<cancelled, moving, res, sent, stale, local, conn, greeted, sc, rec, kept, rx, tx, txok, faults,
                    decided, helds, clash, idle>>
 
 Cancel(s, f) ==
@@ -127,7 +131,7 @@ Cancel(s, f) ==
             /\ UNCHANGED cs
        ELSE /\ cs' = IF conn[s] THEN [cs EXCEPT ![s] = Append(@, Msg("cancel", f))] ELSE cs
             /\ UNCHANGED <<st, local>>
-    /\ UNCHANGED <<offered, moving, res, sent, stale, conn, greeted, sc, rec, rx, tx, txok, faults,
+    /\ UNCHANGED <<offered, moving, res, sent, stale, conn, greeted, sc, rec, kept, rx, tx, txok, faults,
                    decided, helds, clash, idle>>
 
 (* The end of the sender's `transfer` after `send` resolved. *)
@@ -145,14 +149,14 @@ TxEnd(s, f, done) ==
 SenderDone(s) ==
     /\ tx[s] # 0 /\ txok[s]
     /\ TxEnd(s, tx[s], TRUE)
-    /\ UNCHANGED <<cancelled, res, sent, stale, local, conn, greeted, sc, rec, rx, faults, decided,
+    /\ UNCHANGED <<cancelled, res, sent, stale, local, conn, greeted, sc, rec, kept, rx, faults, decided,
                    helds, clash, idle>>
 
 (* The sender's watchdog: the station does not receive this file. *)
 SenderStall(s) ==
     /\ tx[s] # 0 /\ ~txok[s] /\ rx[s] # tx[s]
     /\ TxEnd(s, tx[s], FALSE)
-    /\ UNCHANGED <<cancelled, res, sent, stale, local, conn, greeted, sc, rec, rx, faults, decided,
+    /\ UNCHANGED <<cancelled, res, sent, stale, local, conn, greeted, sc, rec, kept, rx, faults, decided,
                    helds, clash, idle>>
 
 (* A message for a final file changes nothing.  An accept starts the transfer of a
@@ -204,7 +208,7 @@ SenderGet(s) ==
                     [] OTHER ->
                          /\ offered' = [offered EXCEPT ![s] = o]
                          /\ UNCHANGED <<st, moving, res, sent, stale, tx, cs, clash>>
-    /\ UNCHANGED <<cancelled, local, conn, greeted, rec, rx, txok, faults, decided, helds, idle>>
+    /\ UNCHANGED <<cancelled, local, conn, greeted, rec, kept, rx, txok, faults, decided, helds, idle>>
 
 (***************************************************************************)
 (* Station actions.                                                        *)
@@ -250,12 +254,14 @@ StationGet(s) ==
                [] m.t = "cancel" ->
                     /\ sc' = [sc EXCEPT ![s] = @ \o Answer(s, f)]
                     /\ UNCHANGED <<greeted, rec, rx, decided, clash, idle>>
-    /\ UNCHANGED <<st, offered, cancelled, moving, res, sent, stale, local, conn, tx, txok, faults,
+    /\ UNCHANGED <<st, offered, cancelled, moving, res, sent, stale, local, conn, kept, tx, txok, faults,
                    helds, idle>>
 
+(* The page stores the decision in the same step as `decide`. *)
 Decide(s, f, o) ==
     /\ rec[s][f] = "held"
     /\ Ends1(s, f, o)
+    /\ kept' = [kept EXCEPT ![s][f] = o]
     /\ UNCHANGED <<st, offered, cancelled, moving, res, sent, stale, local, conn, greeted, cs, rx, tx, txok,
                    faults, helds, clash, idle>>
 
@@ -269,8 +275,8 @@ Land(s) ==
              ELSE UNCHANGED <<rec, helds>>
           /\ rx' = [rx EXCEPT ![s] = 0]
           /\ txok' = [txok EXCEPT ![s] = TRUE]
-    /\ UNCHANGED <<st, offered, cancelled, moving, res, sent, stale, local, conn, greeted, cs, sc, tx, faults,
-                   decided, clash, idle>>
+    /\ UNCHANGED <<st, offered, cancelled, moving, res, sent, stale, local, conn, greeted, cs, sc, kept, tx,
+                   faults, decided, clash, idle>>
 
 (* `settle` of a receive that failed: `queue.failed` ends a record that is still received. *)
 RxFail(s) ==
@@ -286,7 +292,7 @@ StationStall(s) ==
     /\ \A i \in 1..Len(sc[s]) : sc[s][i] # Msg("accept", rx[s])
     /\ RxFail(s)
     /\ idle' = TRUE
-    /\ UNCHANGED <<st, offered, cancelled, moving, res, sent, stale, local, conn, greeted, cs, tx,
+    /\ UNCHANGED <<st, offered, cancelled, moving, res, sent, stale, local, conn, greeted, cs, kept, tx,
                    txok, faults, helds, clash>>
 
 (***************************************************************************)
@@ -319,7 +325,7 @@ Connect(s) ==
        IN /\ offered' = [offered EXCEPT ![s] = IF p = 0 THEN g[2] ELSE [g[2] EXCEPT ![p] = TRUE]]
           /\ stale' = [stale EXCEPT ![s] = g[3]]
           /\ cs' = [cs EXCEPT ![s] = IF p = 0 THEN q ELSE Append(q, Msg("offer", p))]
-    /\ UNCHANGED <<st, cancelled, moving, res, sent, local, greeted, sc, rec, rx, tx, txok, faults,
+    /\ UNCHANGED <<st, cancelled, moving, res, sent, local, greeted, sc, rec, kept, rx, tx, txok, faults,
                    decided, helds, clash, idle>>
 
 (* Both `leave` handlers: the station drops a file it still receives; the sender
@@ -345,23 +351,24 @@ Disconnect(s) ==
     /\ rec' = [rec EXCEPT ![s] = [f \in Files |-> IF @[f] = "receiving" THEN "none" ELSE @[f]]]
     /\ rx' = [rx EXCEPT ![s] = 0]
     /\ LeaveSender(s)
-    /\ UNCHANGED <<cancelled, res, sent, stale, local, decided, helds, clash, idle>>
+    /\ UNCHANGED <<cancelled, res, sent, stale, local, kept, decided, helds, clash, idle>>
 
 (* The line breaks during a transfer; the connection stays. *)
 Break(s) ==
     /\ conn[s] /\ rx[s] # 0 /\ tx[s] = rx[s] /\ ~txok[s] /\ faults < MaxFaults
     /\ faults' = faults + 1
     /\ RxFail(s)
-    /\ UNCHANGED <<st, offered, cancelled, moving, res, sent, stale, local, conn, greeted, cs, tx, txok, helds,
-                   clash, idle>>
+    /\ UNCHANGED <<st, offered, cancelled, moving, res, sent, stale, local, conn, greeted, cs, kept, tx, txok,
+                   helds, clash, idle>>
 
-(* The station page reloads with the same key: it forgets its records and every connection. *)
+(* The station page reloads with the same key: it forgets every connection, and its
+   queue starts from the stored decisions; the old code stored none. *)
 Restart ==
     /\ faults < MaxFaults
     /\ faults' = faults + 1
     /\ conn' = [s \in Senders |-> FALSE] /\ greeted' = conn'
     /\ cs' = [s \in Senders |-> <<>>] /\ sc' = cs'
-    /\ rec' = [s \in Senders |-> [f \in Files |-> "none"]]
+    /\ rec' = IF Bug = "forget" THEN [s \in Senders |-> [f \in Files |-> "none"]] ELSE kept
     /\ rx' = [s \in Senders |-> 0]
     /\ helds' = [s \in Senders |-> [f \in Files |-> 0]]
     /\ st' = [s \in Senders |-> IF conn[s] THEN LeftSt(s) ELSE st[s]]
@@ -369,7 +376,7 @@ Restart ==
     /\ moving' = [s \in Senders |-> IF conn[s] THEN LeftMoving(s) ELSE moving[s]]
     /\ tx' = [s \in Senders |-> IF conn[s] THEN 0 ELSE tx[s]]
     /\ txok' = [s \in Senders |-> IF conn[s] THEN FALSE ELSE txok[s]]
-    /\ UNCHANGED <<cancelled, res, sent, stale, local, decided, clash, idle>>
+    /\ UNCHANGED <<cancelled, res, sent, stale, local, kept, decided, clash, idle>>
 
 Next ==
     \/ \E s \in Senders, f \in Files : Add(s, f) \/ Cancel(s, f)
@@ -409,6 +416,9 @@ OneLine == ~clash
 (* The station waits for bytes only on a line that a fault broke. *)
 NoWait == ~idle
 HeldOnce == \A s \in Senders, f \in Files : helds[s][f] <= 1
+
+(* A printed file never comes back to the operator, also after a restart. *)
+NoReprint == \A s \in Senders, f \in Files : "printed" \in decided[s][f] => rec[s][f] \notin {"receiving", "held"}
 
 (* Every file that the user adds ends. *)
 Settles == \A s \in Senders, f \in Files : st[s][f] \in Open ~> st[s][f] \in Ends

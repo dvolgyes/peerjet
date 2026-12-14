@@ -84,6 +84,41 @@ test("two senders send files, and the station prints one and declines one", asyn
   await expect(desk.locator("iframe.sheet")).toHaveCount(0);
 });
 
+test("after a reload, the station warns before it prints a file whose print started here", async ({
+  context,
+}) => {
+  test.setTimeout(120_000);
+  const data = await pdf(1);
+  const desk = await context.newPage();
+  const send = async (words: string) => {
+    const sender = await context.newPage();
+    await connect(sender, words, "./send/");
+    await sender
+      .locator("#pick")
+      .setInputFiles([
+        { name: "report.pdf", mimeType: "application/pdf", buffer: data },
+      ]);
+    await sender.locator("#send").click();
+    const held = row(desk, "report.pdf");
+    await expect(held).toContainText("ready to print", { timeout: 30_000 });
+    return held;
+  };
+  const first = await send(await station(desk));
+  await expect(first.locator(".warning")).toHaveCount(0);
+  await first.getByRole("button", { name: "Print", exact: true }).click();
+  await first.getByRole("button", { name: "Printed" }).click();
+
+  await desk.reload();
+  await desk.getByRole("button", { name: /Open a print station/ }).click();
+  await expect(desk.locator("#station-state")).toHaveText("Listening");
+  const words = await desk.locator("#station-words li").allTextContents();
+  const again = await send(words.join("-"));
+  await expect(again.locator(".warning")).toContainText(
+    "A print of this file started here at",
+  );
+  expect(await prints(desk)).toEqual([]);
+});
+
 test("an image over the pixel limit fails at the station, and the station never shows it", async ({
   context,
 }) => {

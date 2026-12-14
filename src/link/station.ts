@@ -14,6 +14,7 @@ import {
   version,
 } from "../core/protocol.js";
 import {
+  type Decision,
   type Item,
   type Limits,
   type Send,
@@ -44,6 +45,8 @@ export interface Options extends Net {
   readonly form: Form;
   readonly name?: string;
   readonly limits: Limits;
+  /** The decisions that the station page stored before it reloaded. */
+  readonly past?: readonly Decision[];
   readonly events: Events;
 }
 
@@ -69,7 +72,7 @@ export const impostor =
  * kind. The converters check the rest of the content.
  */
 export async function open(o: Options): Promise<Station> {
-  const queue = new Queue(o.limits);
+  const queue = new Queue(o.limits, o.past);
   const at = await address(o.identity.userId, o.form);
   const peers = new Set<string>();
   const lines = new Map<string, Line>();
