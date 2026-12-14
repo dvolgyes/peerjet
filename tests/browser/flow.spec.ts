@@ -230,3 +230,44 @@ test("a file whose channel closes fails at the sender, and the next file arrives
   await expect(row(desk, "second.png")).toContainText("1 page, ready to print");
   await expect(row(phone, "second.png")).toContainText("At the station");
 });
+
+async function below(page: Page, selector: string): Promise<number> {
+  return page.evaluate(
+    (s) =>
+      Math.max(
+        document.documentElement.scrollHeight,
+        ...[...document.querySelectorAll(s)].map(
+          (e) => e.getBoundingClientRect().bottom,
+        ),
+      ) - innerHeight,
+    selector,
+  );
+}
+
+for (const [screen, size] of [
+  ["a desktop", { width: 1280, height: 800 }],
+  ["a phone", { width: 390, height: 700 }],
+] as const) {
+  test(`the station and a sender with two files fit on ${screen} screen`, async ({
+    context,
+  }) => {
+    const desk = await context.newPage();
+    await desk.setViewportSize(size);
+    const words = await station(desk);
+    expect(
+      await below(
+        desk,
+        "#station-qr, #station-words li, #copy-link, #queue-empty",
+      ),
+    ).toBeLessThanOrEqual(0);
+    const phone = await context.newPage();
+    await phone.setViewportSize(size);
+    await connect(phone, words);
+    await phone.locator("#pick").setInputFiles([
+      { name: "a.pdf", mimeType: "application/pdf", buffer: await pdf(1) },
+      { name: "b.png", mimeType: "image/png", buffer: png(40, 30) },
+    ]);
+    await expect(phone.locator("#send")).toBeVisible();
+    expect(await below(phone, "#send")).toBeLessThanOrEqual(0);
+  });
+}

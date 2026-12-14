@@ -35,6 +35,22 @@
         </svg>
         peerjet
       </a>
+      <div class="here" data-for="station">
+        <label class="name" for="station-name">Station name</label>
+        <input
+          class="name"
+          id="station-name"
+          maxlength="64"
+          spellcheck="false"
+          value="Print station"
+        />
+        <span class="state" id="station-state" data-state="off">Starting</span>
+      </div>
+      <div class="here" data-for="sender">
+        <span class="state" id="sender-state" data-state="off"
+          >Disconnected</span
+        >
+      </div>
       <nav class="tools">
         <button
           id="install"
@@ -217,67 +233,53 @@
       </section>
 
       <section id="station" class="card ink" hidden>
-        <div class="role">
-          <span
-            ><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M6 8V3h12v5M6 17H2V8h20v9h-4M6 14h12v8H6zm12-3h1" /></svg
-            >Print station</span
-          >
-          <span class="state" id="station-state" data-state="off"
-            >Starting</span
-          >
+        <div class="pair">
+          <div class="qr">
+            <svg
+              id="station-qr"
+              role="img"
+              aria-label="QR code of the sender link"
+              viewBox="0 0 1 1"
+            >
+              <path />
+            </svg>
+          </div>
+          <ol class="words" id="station-words"></ol>
+          <p class="code" id="station-code" hidden></p>
         </div>
-        <label class="name" for="station-name">Station name</label>
-        <input
-          class="name"
-          id="station-name"
-          maxlength="64"
-          spellcheck="false"
-          value="Print station"
-        />
-        <div class="qr">
-          <svg
-            id="station-qr"
-            role="img"
-            aria-label="QR code of the sender link"
-            viewBox="0 0 1 1"
-          >
-            <path />
-          </svg>
-        </div>
-        <div class="toggle" role="radiogroup" aria-label="Station code">
-          <button
-            type="button"
-            role="radio"
-            data-form="words"
-            aria-checked="true"
-          >
-            10 words
-          </button>
-          <button
-            type="button"
-            role="radio"
-            data-form="128"
-            aria-checked="false"
-          >
-            128-bit code
-          </button>
-        </div>
-        <ol class="words" id="station-words"></ol>
-        <p class="code" id="station-code" hidden></p>
-        <div class="links">
-          <button type="button" id="copy-code">
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M9 9h11v11H9zM5 15H4V4h11v1" /></svg
-            >Copy code
-          </button>
-          <button type="button" id="copy-link">
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1m2 4a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"
-              /></svg
-            >Copy link
-          </button>
+        <div class="share">
+          <div class="toggle" role="radiogroup" aria-label="Station code">
+            <button
+              type="button"
+              role="radio"
+              data-form="words"
+              aria-checked="true"
+            >
+              10 words
+            </button>
+            <button
+              type="button"
+              role="radio"
+              data-form="128"
+              aria-checked="false"
+            >
+              128-bit code
+            </button>
+          </div>
+          <div class="links">
+            <button type="button" id="copy-code">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M9 9h11v11H9zM5 15H4V4h11v1" /></svg
+              >Copy code
+            </button>
+            <button type="button" id="copy-link">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1m2 4a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"
+                /></svg
+              >Copy link
+            </button>
+          </div>
         </div>
         <p class="warning" id="station-warning" role="alert" hidden></p>
         <h2>Queue</h2>
@@ -317,16 +319,6 @@
       </section>
 
       <section id="sender" class="card" hidden data-stage="scan">
-        <div class="role">
-          <span
-            ><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M1 9 23 2l-8 20-4-9z" /></svg
-            >Sender</span
-          >
-          <span class="state" id="sender-state" data-state="off"
-            >Disconnected</span
-          >
-        </div>
         <div class="stage" data-for="scan">
           <h1 tabindex="-1">Scan the QR code</h1>
           <div class="viewfinder">

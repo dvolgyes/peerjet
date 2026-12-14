@@ -26,6 +26,7 @@ type View = (typeof views)[number];
 
 function show(view: View): void {
   for (const name of views) byId(name).hidden = name !== view;
+  document.body.dataset.view = view;
   byId(view).querySelector<HTMLElement>("h1")?.focus();
 }
 

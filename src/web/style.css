@@ -202,6 +202,38 @@ header {
   display: none;
 }
 
+.here {
+  display: none;
+  flex: 1;
+  align-items: center;
+  gap: 4px 14px;
+  min-width: 0;
+  padding-left: 14px;
+  border-left: 2px solid var(--line);
+}
+
+[data-view="station"] .here[data-for="station"],
+[data-view="sender"] .here[data-for="sender"] {
+  display: flex;
+}
+
+:is([data-view="station"], [data-view="sender"]) header {
+  padding: 14px 0;
+}
+
+:is([data-view="station"], [data-view="sender"]) main {
+  align-items: flex-start;
+  padding: 4px 0 16px;
+}
+
+header .state[data-state="on"] {
+  color: var(--good);
+}
+
+header .state[data-state="wait"] {
+  color: var(--accent);
+}
+
 .hint {
   width: min(1060px, 100%);
   margin: 0 0 8px;
@@ -498,20 +530,31 @@ h2 {
 }
 
 input.name {
-  display: block;
-  width: 100%;
+  flex: 0 1 auto;
+  width: 11em;
+  min-width: 0;
+  padding: 4px 8px;
+  margin-left: -8px;
   background: none;
   border: 0;
-  border-radius: 12px;
-  text-align: center;
-  font-size: clamp(28px, 7vw, 40px);
+  border-radius: 10px;
+  font-size: 20px;
   font-weight: 700;
-  letter-spacing: -0.04em;
-  margin-bottom: 18px;
+  letter-spacing: -0.03em;
+  text-overflow: ellipsis;
 }
 
-input.name:hover {
-  background: #ffffff0d;
+input.name:hover,
+input.name:focus {
+  background: var(--tool);
+}
+
+@supports (field-sizing: content) {
+  input.name {
+    width: auto;
+    min-width: 3em;
+    field-sizing: content;
+  }
 }
 
 label.name {
@@ -522,10 +565,53 @@ label.name {
   clip-path: inset(50%);
 }
 
+#station.card {
+  width: min(640px, 100%);
+  padding: 24px;
+}
+
+#station h2 {
+  margin: 20px 0 8px;
+  font-size: 17px;
+  text-align: left;
+}
+
+#station .empty {
+  margin: 0;
+  text-align: left;
+}
+
+#station .warning {
+  margin: 14px 0 0;
+  text-align: left;
+}
+
+#station .awake {
+  margin: 10px 0 0;
+  font-size: 13px;
+  text-align: left;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 28px;
+}
+
+.share {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 20px;
+}
+
 .qr {
-  width: min(100%, 230px);
-  margin: 0 auto 22px;
-  padding: 18px;
+  width: 230px;
+  margin: 6px;
+  padding: 16px;
   background: #fff;
   border-radius: 22px;
   box-shadow: 0 0 0 6px var(--station);
@@ -543,12 +629,11 @@ label.name {
   padding: 4px;
   border-radius: 30px;
   background: var(--deep-soft);
-  margin-bottom: 18px;
 }
 
 .toggle button {
   border-radius: 26px;
-  padding: 9px 22px;
+  padding: 7px 16px;
   color: var(--deep-muted);
 }
 
@@ -559,11 +644,9 @@ label.name {
 
 .words {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 10px 14px;
+  gap: 2px;
   padding: 0;
-  margin: 0 auto 10px;
-  max-width: 440px;
+  margin: 0;
   list-style: none;
   counter-reset: word;
   text-align: left;
@@ -575,12 +658,15 @@ label.name {
 .words li::before {
   counter-increment: word;
   content: counter(word);
+  display: inline-block;
+  width: 1.6em;
   color: var(--deep-muted);
   font-size: 13px;
-  margin-right: 8px;
 }
 
 .code {
+  margin: 0;
+  text-align: left;
   font:
     700 20px/1.4 ui-monospace,
     monospace;
@@ -590,8 +676,7 @@ label.name {
 
 .links {
   display: flex;
-  justify-content: center;
-  gap: 6px;
+  gap: 4px;
   flex-wrap: wrap;
 }
 
@@ -650,7 +735,17 @@ label.name {
 }
 
 .files .item {
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    "name size act"
+    "note note act"
+    "text text text";
+  gap: 2px 12px;
+  padding: 10px 12px;
+}
+
+.files .item > strong {
+  grid-area: name;
 }
 
 .item strong {
@@ -668,18 +763,26 @@ label.name {
 }
 
 .files .item small {
-  grid-column: 1;
+  grid-area: size;
+}
+
+.files .item small.status {
+  grid-area: note;
 }
 
 .files .item button {
-  grid-column: 2;
-  grid-row: 1 / span 3;
+  grid-area: act;
+}
+
+.files .item input.message,
+.files .item small.said {
+  grid-area: text;
 }
 
 .files .item input.message {
-  grid-column: 1 / -1;
-  min-height: 40px;
-  padding: 8px 12px;
+  min-height: 36px;
+  margin-top: 4px;
+  padding: 6px 12px;
 }
 
 .item .note,
@@ -762,7 +865,7 @@ button.primary {
 }
 
 details {
-  margin-top: 26px;
+  margin-top: 20px;
   text-align: left;
   border-top: 2px dashed #ffffff2e;
   padding-top: 14px;
@@ -847,6 +950,8 @@ button.quiet {
 }
 
 .viewfinder {
+  width: min(100%, 55svh);
+  margin: 0 auto;
   border-radius: 22px;
   overflow: hidden;
   background: #000;
@@ -859,11 +964,20 @@ button.quiet {
   object-fit: cover;
 }
 
+#sender h1 {
+  font-size: 28px;
+}
+
+#sender button.big {
+  margin-top: 14px;
+  padding: 14px;
+}
+
 .pick {
   display: grid;
   width: 100%;
-  padding: 22px;
-  margin: 8px 0 14px;
+  padding: 14px;
+  margin: 0 0 12px;
   border: 2px dashed var(--perforation);
   border-radius: 22px;
   background: var(--connect);
@@ -1041,6 +1155,38 @@ iframe.sheet {
     padding: 0;
   }
 
+  .here {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+    padding-left: 8px;
+  }
+
+  input.name {
+    width: 100%;
+    font-size: 16px;
+    padding: 0 6px;
+    margin-left: -6px;
+  }
+
+  .here .state {
+    font-size: 13px;
+  }
+
+  :is([data-view="station"], [data-view="sender"]) .tools > * {
+    width: 40px;
+    min-width: 40px;
+    height: 40px;
+  }
+
+  :is([data-view="station"], [data-view="sender"]) .brand {
+    font-size: 18px;
+  }
+
+  :is([data-view="station"], [data-view="sender"]) .tools {
+    gap: 3px;
+  }
+
   .brand {
     gap: 4px;
     font-size: 20px;
@@ -1048,8 +1194,44 @@ iframe.sheet {
 }
 
 @media (max-width: 420px) {
+  body {
+    padding: 0 3%;
+  }
+
+  #station.card,
+  #sender.card {
+    padding: 16px;
+  }
+
+  .pair {
+    gap: 12px;
+  }
+
+  .qr {
+    width: 160px;
+    margin: 5px;
+    padding: 10px;
+    border-radius: 16px;
+    box-shadow: 0 0 0 5px var(--station);
+  }
+
   .words {
-    grid-template-columns: repeat(2, 1fr);
+    gap: 0;
+    font-size: 17px;
+  }
+
+  .share {
+    margin-top: 14px;
+  }
+
+  .toggle button {
+    padding: 6px 11px;
+    font-size: 14px;
+  }
+
+  .links button {
+    padding: 8px 10px;
+    font-size: 14px;
   }
 }
 
