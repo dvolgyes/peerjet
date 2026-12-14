@@ -103,7 +103,7 @@ converter checks pages.
 
 **Web station (Folio stages Connect, Select, Review, Confirm, Results).**
 
-- Connect: station name, QR, toggle "8 words" or "128-bit code" (both derived from the station key, ADR 0002), Copy
+- Connect: station name, QR, toggle "10 words" or "128-bit code" (both derived from the station key, ADR 0002), Copy
   code, state "Listening".
 - Long-term mode: a "Keep this code" switch rewrites the address to `#station=CODE` with `history.replaceState` and
   shows the station key in a password field, so a password manager saves it; on a later load the page asks for the key

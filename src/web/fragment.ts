@@ -3,8 +3,8 @@
  * view. VALUE is a station code, or the station words joined by hyphens. The fragment never reaches a server.
  */
 
-import { understand } from "peer-file-send/core/id.js";
-import { type Address, count } from "../core/code.js";
+import { bitsOf, understand } from "peer-file-send/core/id.js";
+import { type Address, count, formOf } from "../core/code.js";
 
 export type Fragment =
   | { readonly kind: "home" }
@@ -19,8 +19,12 @@ export async function parse(
 ): Promise<{ at: Address } | { error: string }> {
   const found = await understand(text);
   switch (found.kind) {
-    case "code":
-      return { at: { kind: "code", id: found.id } };
+    case "code": {
+      const at = { kind: "code", id: found.id } as const;
+      return formOf(at) === undefined
+        ? { error: `A station code has 128 bits, not ${bitsOf(found.id)}.` }
+        : { at };
+    }
     case "words":
       return found.words.length === count
         ? { at: { kind: "words", words: found.words } }

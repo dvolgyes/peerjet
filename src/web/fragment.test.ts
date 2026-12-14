@@ -1,6 +1,7 @@
 /* oxlint-disable no-await-in-loop */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { create } from "peer-file-send/core/id.js";
 import { address } from "../core/code.js";
 import { read, value } from "./fragment.js";
 
@@ -11,8 +12,8 @@ void test("no fragment is the home view", async () => {
   assert.deepEqual(await read("#"), { kind: "home" });
 });
 
-void test("a code or 8 words are a sender link, and station= marks a kept station", async () => {
-  for (const form of [64, 128, "words"] as const) {
+void test("a code or 10 words are a sender link, and station= marks a kept station", async () => {
+  for (const form of [128, "words"] as const) {
     const at = await address(user, form);
     assert.deepEqual(await read(`#${value(at)}`), { kind: "sender", at });
     assert.deepEqual(await read(`#station=${value(at)}`), {
@@ -36,18 +37,26 @@ void test("a grouped or lower case code reads as the same address", async () => 
   assert.deepEqual(await read(`#${grouped}`), { kind: "sender", at });
 });
 
-void test("a code with a typing error, a phrase that is not 8 words and an empty kept value are errors", async () => {
-  const at = await address(user, 64);
+void test("a code with a typing error, a phrase that is not 10 words and an empty kept value are errors", async () => {
+  const at = await address(user, 128);
   assert.ok(at.kind === "code");
   const typo = `${at.id.slice(0, -1)}${at.id.endsWith("0") ? "1" : "0"}`;
   assert.equal((await read(`#${typo}`)).kind, "error");
   const words = await address(user, "words");
   assert.ok(words.kind === "words");
-  const seven = await read(`#${words.words.slice(0, 7).join("-")}`);
-  assert.deepEqual(seven, {
+  const nine = await read(`#${words.words.slice(0, 9).join("-")}`);
+  assert.deepEqual(nine, {
     kind: "error",
-    error: "A station phrase has 8 words, not 7.",
+    error: "A station phrase has 10 words, not 9.",
   });
   assert.equal((await read("#station=")).kind, "error");
   assert.equal((await read("#<script>")).kind, "error");
+});
+
+void test("a 64-bit code is refused, because a station code has 128 bits", async () => {
+  const id = await create(64);
+  assert.deepEqual(await read(`#${id}`), {
+    kind: "error",
+    error: "A station code has 128 bits, not 64.",
+  });
 });

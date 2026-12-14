@@ -44,14 +44,14 @@ function code(id: string): Address {
 
 async function desk(senders: number, run: Run[]): Promise<() => Promise<void>> {
   const identity = await createIdentity();
-  const at = await address(identity.userId, 64);
+  const at = await address(identity.userId, 128);
   emit("address", at.kind === "code" ? at.id : at.words.join("-"));
   let leave = idle;
   const open = async (): Promise<void> => {
     const s = await station({
       ...base,
       identity,
-      form: 64,
+      form: 128,
       name: "Desk",
       limits: { ...defaults, senders },
       events: {

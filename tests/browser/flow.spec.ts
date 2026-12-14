@@ -11,7 +11,7 @@ async function station(page: Page): Promise<string> {
   await page.getByRole("button", { name: /Open a print station/ }).click();
   await expect(page.locator("#station-state")).toHaveText("Listening");
   const words = await page.locator("#station-words li").allTextContents();
-  expect(words).toHaveLength(8);
+  expect(words).toHaveLength(10);
   return words.join("-");
 }
 

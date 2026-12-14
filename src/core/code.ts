@@ -6,15 +6,17 @@
 import { bitsOf, fromBytes, fromPhrase } from "peer-file-send/core/id.js";
 import { words as list } from "peer-file-send/core/words.js";
 
-/** A 64- or 128-bit code, or 8 words from the peer-file-send list. */
-export type Form = 64 | 128 | "words";
+/** A 128-bit code, or 10 words from the peer-file-send list. */
+export type Form = 128 | "words";
 
 export type Address =
   | { readonly kind: "code"; readonly id: string }
   | { readonly kind: "words"; readonly words: readonly string[] };
 
 const tag = "peerjet station code v1:";
-export const count = 8;
+const salt = "peerjet station words v1";
+const rounds = 600_000;
+export const count = 10;
 
 async function digest(user: string): Promise<Uint8Array> {
   const data = new TextEncoder().encode(tag + user);
@@ -22,12 +24,38 @@ async function digest(user: string): Promise<Uint8Array> {
 }
 
 /**
- * The words are the first 8 digits, in base 1662 (the list size), of the first 128 digest bits: about 85.6 bits,
- * with a bias below 2^-42.
+ * A 256-bit PBKDF2-SHA256 key of the user ID. The rounds add about 19 bits of work to the 107 bits of the words, for
+ * a peer that makes keys until one gives the words of a station.
+ */
+async function stretch(user: string): Promise<Uint8Array> {
+  const text = new TextEncoder();
+  const base = await crypto.subtle.importKey(
+    "raw",
+    text.encode(user),
+    "PBKDF2",
+    false,
+    ["deriveBits"],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: "PBKDF2",
+      hash: "SHA-256",
+      salt: text.encode(salt),
+      iterations: rounds,
+    },
+    base,
+    256,
+  );
+  return new Uint8Array(bits);
+}
+
+/**
+ * The words are the first 10 digits, in base 1662 (the list size), of a 256-bit key: about 107 bits, with a bias
+ * below 2^-149.
  */
 function spell(bytes: Uint8Array): string[] {
   let n = 0n;
-  for (const byte of bytes.subarray(0, 16)) n = (n << 8n) | BigInt(byte);
+  for (const byte of bytes) n = (n << 8n) | BigInt(byte);
   const base = BigInt(list.length);
   return Array.from({ length: count }, () => {
     const word = list[Number(n % base)];
@@ -39,10 +67,12 @@ function spell(bytes: Uint8Array): string[] {
 
 /** The address that the station with user ID `user` has in `form`. */
 export async function address(user: string, form: Form): Promise<Address> {
-  const bytes = await digest(user);
   return form === "words"
-    ? { kind: "words", words: spell(bytes) }
-    : { kind: "code", id: await fromBytes(bytes.subarray(0, form / 8)) };
+    ? { kind: "words", words: spell(await stretch(user)) }
+    : {
+        kind: "code",
+        id: await fromBytes((await digest(user)).subarray(0, 16)),
+      };
 }
 
 /** The canonical room ID: the code itself, or the peer-file-send ID of the phrase. */
@@ -55,7 +85,8 @@ export async function room(at: Address): Promise<string> {
 
 /** The form of an address; undefined for a code of a size that a station never has. */
 export function formOf(at: Address): Form | undefined {
-  return at.kind === "words" ? "words" : bitsOf(at.id);
+  if (at.kind === "words") return "words";
+  return bitsOf(at.id) === 128 ? 128 : undefined;
 }
 
 /** True when the station with user ID `user` has the address `at`. */
