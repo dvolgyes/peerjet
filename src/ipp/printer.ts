@@ -3,18 +3,9 @@ import { createHash } from "node:crypto";
 import { attr } from "./attrs.js";
 import type { Attribute } from "./codec.js";
 import { Op, PrinterState, Tag } from "./constants.js";
+import { type Media, mediaList } from "../convert/settings.js";
 
-/** A supported media size in hundredths of millimetres. */
-export interface Media {
-  key: string;
-  x: number;
-  y: number;
-}
-
-export const mediaList: readonly Media[] = [
-  { key: "iso_a4_210x297mm", x: 21000, y: 29700 },
-  { key: "na_letter_8.5x11in", x: 21590, y: 27940 },
-];
+export { type Media, mediaList } from "../convert/settings.js";
 
 export const formatNames: Readonly<Record<string, string>> = {
   pdf: "application/pdf",

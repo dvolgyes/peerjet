@@ -12,6 +12,7 @@ import {
   sidesList,
 } from "./printer.js";
 import { mediaSlack } from "../convert/media.js";
+import { defaults } from "../convert/settings.js";
 import {
   type Check,
   isBool,
@@ -88,15 +89,7 @@ export function isSettings(v: unknown): v is JobSettings {
   });
 }
 
-export const defaults = {
-  copies: 1,
-  margin: 0,
-  color: "color",
-  collate: true,
-  sides: "one-sided",
-  scaling: "auto",
-  fidelity: false,
-} satisfies Partial<JobSettings>;
+export { defaults } from "../convert/settings.js";
 
 /**
  * Outcome of the template check.
