@@ -7,10 +7,15 @@ test("the print-station page opens a station at once", async ({ page }) => {
   await expect(page.locator("#station-words li")).toHaveCount(10);
 });
 
-test("the send page asks for the station", async ({ page }) => {
+test("the send page asks only for the station", async ({ page }) => {
   await page.goto("./send/");
-  await expect(page.locator("#sender")).toBeVisible();
-  await expect(page.locator("#station")).toBeHidden();
+  await expect(
+    page.getByRole("textbox", { name: "Station words or code" }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Scan QR" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /Open a print station/ }),
+  ).toBeHidden();
 });
 
 test("the sender link of a station is the send page", async ({
@@ -45,5 +50,7 @@ test("the send and print-station pages open offline after one visit", async ({
   await page.goto("./print-station/");
   await expect(page.locator("#station-state")).toHaveText("Listening");
   await page.goto("./send/");
-  await expect(page.locator("#sender")).toBeVisible();
+  await expect(
+    page.getByRole("textbox", { name: "Station words or code" }),
+  ).toBeVisible();
 });

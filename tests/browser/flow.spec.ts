@@ -35,7 +35,14 @@ test("two senders send files, and the station prints one and declines one", asyn
   const words = await station(desk);
   const first = await context.newPage();
   const second = await context.newPage();
-  await connect(first, words);
+  await first.goto("./");
+  await first
+    .getByRole("textbox", { name: "Station words or code" })
+    .fill(words.replaceAll("-", " "));
+  await first.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect(first.locator("#sender-state")).toHaveText("Connected", {
+    timeout: 30_000,
+  });
   await connect(second, words, "./send/");
 
   await first.locator("#pick").setInputFiles([

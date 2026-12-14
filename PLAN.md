@@ -26,7 +26,7 @@ This document is the reference plan for all stages; update it when a decision ch
 | -- | -- | -- |
 | 8 | Reuse of pfs | pfs is reorganized so that it exports its primitives; pfs itself and peerjet import them from the `peer-file-send` package. No separate core project. |
 | 9 | When bytes move | On arrival: the station accepts each offer within limits and holds the file; the operator previews and decides later. |
-| 10 | Design | Folio (`folio/Folio.md`, `Folio.png`, `Folio.html`); page mechanics (CSP, import map, scanner, help) from pfs. |
+| 10 | Design | Since 2026-12-14: the "Ticket + CMYK" design of the owner's local design guide (not in git): two ticket cards with a perforated stub, and a CMYK dot mark. It replaces Folio. Page mechanics (CSP, import map, scanner, help) from pfs. |
 | 11 | Code lifetime | Ephemeral by default. An opt-in long-term mode keeps the code in the station page URL, so a bookmark keeps the station. |
 | 12 | Where the kept code goes | URL fragment `#station=CODE` (never sent to the server). Sender links keep the plain pfs form `#CODE`; since 2026-12-14 they open the `send/` page, and the root page still accepts them. |
 | 15 | Fake stations | The station code is derived from the station key (ADR 0002); a sender talks only to the peer whose verified Trystero `userId` gives its code. |

@@ -18,9 +18,7 @@ test.use({
 for (const path of ["./", "./send/"])
   test(`the scanner of ${path} reads the camera`, async ({ page }) => {
     await page.goto(path);
-    if (path === "./")
-      await page.getByRole("button", { name: /Send to a printer/ }).click();
-    await page.locator("#scan-start").click();
+    await page.getByRole("button", { name: "Scan QR" }).click();
     await expect(page.locator("#scan-status")).toHaveText(
       "Point the camera at the QR code of the station.",
     );

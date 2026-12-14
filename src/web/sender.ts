@@ -1,6 +1,6 @@
 /**
- * The sender view: it finds the station address from a scan, a typed code or the link, connects, and sends the
- * chosen PDF, JPEG and PNG files one at a time. Each file shows its state until the station decides it.
+ * The sender view: it finds the station address from a scan, or takes it from the home view or the link, connects,
+ * and sends the chosen PDF, JPEG and PNG files one at a time. Each file shows its state until the station decides it.
  */
 
 import { defaults as relays, stun } from "peer-file-send/p2p/config.js";
@@ -13,12 +13,19 @@ import { button, byId, make } from "./dom.js";
 import { parse } from "./fragment.js";
 import { kindOf } from "./kind.js";
 
-type Stage = "connect" | "scan" | "type" | "send";
+type Stage = "scan" | "send";
 
-/** What the sender view needs from the page. */
+/** What the sender view needs from the page; `back` returns to the typed entry, with the reason when a scan failed. */
 export interface Page {
   readonly tell: (text: string) => void;
   readonly awake: (on: boolean) => void;
+  readonly back: (reason?: string) => void;
+}
+
+/** The sender view's ways in. */
+export interface Sending {
+  readonly scan: () => void;
+  readonly connect: (at: Address) => void;
 }
 
 interface Picked {
@@ -46,15 +53,16 @@ const labels = {
 
 const scanning = {
   starting: "Starting the camera",
-  unsupported: "This browser has no camera access. Enter the code instead.",
-  refused: "The camera is blocked. Allow it, or enter the code instead.",
+  unsupported: "Camera unavailable. Enter the station words or code instead.",
+  refused:
+    "The camera is blocked. Allow it, or enter the station words or code instead.",
   pointing: "Point the camera at the QR code of the station.",
   foreign: "This QR code is not a peerjet station code.",
   stopped: (reason: string) => `The scanner stopped: ${reason}`,
 };
 
-/** Runs the sender view; `at` connects at once, as a sender link does. */
-export function sender(page: Page, at?: Address): void {
+/** Sets up the sender view once; it shows nothing until a way in is used. */
+export function sender(page: Page): Sending {
   const section = byId("sender");
   const state = byId("sender-state");
   const title = byId("sender-title");
@@ -62,8 +70,6 @@ export function sender(page: Page, at?: Address): void {
   const files = byId("files", HTMLUListElement);
   const pick = byId("pick", HTMLInputElement);
   const send = byId("send", HTMLButtonElement);
-  const code = byId("type-code", HTMLInputElement);
-  const error = byId("type-error");
   const picked: Picked[] = [];
   const rows = new Map<number, Row>();
   let session: Sender | undefined;
@@ -183,10 +189,11 @@ export function sender(page: Page, at?: Address): void {
     }
   };
 
+  const status = byId("scan-status");
   const look = async (signal: AbortSignal) => {
     const found = await scan({
       video: byId("video", HTMLVideoElement),
-      status: byId("scan-status"),
+      status,
       parse: async (raw) => {
         const got = await parse(raw);
         return "at" in got ? got.at : undefined;
@@ -195,26 +202,15 @@ export function sender(page: Page, at?: Address): void {
       signal,
     });
     if (found !== undefined) await connect(found);
+    else if (!signal.aborted) {
+      camera?.abort();
+      page.back(status.textContent ?? undefined);
+    }
   };
 
-  const typed = async () => {
-    const found = await parse(code.value);
-    error.hidden = !("error" in found);
-    if ("error" in found) error.textContent = found.error;
-    else await connect(found.at);
-  };
-
-  byId("scan-start").addEventListener("click", () => {
-    stage("scan");
-    camera = new AbortController();
-    void look(camera.signal);
-  });
-  for (const id of ["type-start", "scan-type"])
-    byId(id).addEventListener("click", () => stage("type"));
-  byId("type-back").addEventListener("click", () => stage("connect"));
-  byId("type-form", HTMLFormElement).addEventListener("submit", (event) => {
-    event.preventDefault();
-    void typed();
+  byId("scan-type").addEventListener("click", () => {
+    camera?.abort();
+    page.back();
   });
   byId("pick-button").addEventListener("click", () => pick.click());
   pick.addEventListener("change", () => {
@@ -227,6 +223,12 @@ export function sender(page: Page, at?: Address): void {
   });
   send.addEventListener("click", () => void deliver());
 
-  if (at === undefined) stage("connect");
-  else void connect(at);
+  return {
+    scan: () => {
+      stage("scan");
+      camera = new AbortController();
+      void look(camera.signal);
+    },
+    connect: (at) => void connect(at),
+  };
 }

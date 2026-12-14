@@ -12,9 +12,9 @@
     <title>peerjet</title>
     <meta
       name="theme-color"
-      content="#f8f7f3"
-      data-dark="#100f1f"
-      data-light="#f8f7f3"
+      content="#edf1fc"
+      data-dark="#10192c"
+      data-light="#edf1fc"
     />
     <link rel="icon" href="icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="icons/apple-180.png" />
@@ -29,22 +29,39 @@
   <body>
     <header>
       <a class="brand" href="./">
-        <svg viewBox="0 0 32 32" aria-hidden="true">
-          <rect width="32" height="32" rx="7" fill="#19182e" />
-          <path fill="#fff" d="M9 5h10l5 5v17H9z" />
-          <path fill="#c9c0f5" d="M19 5v5h5z" />
-          <path fill="#593ee2" d="m4 17 17-6-6 16-3-7z" />
-          <path fill="#a7f5d4" d="m12 20 9-9-6 9z" />
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="currentColor" d="M1 9 23 2l-8 20-4-9z" />
+          <path class="cut" d="m10 13 9-7" />
         </svg>
         peerjet
       </a>
-      <span class="tools">
-        <button id="install" type="button" aria-controls="install-hint" hidden>
+      <nav class="tools">
+        <button
+          id="install"
+          type="button"
+          aria-label="Install app"
+          aria-controls="install-hint"
+          hidden
+        >
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12 3v12m-5-5 5 5 5-5M5 21h14" />
+            <path d="M12 3v12m-5-5 5 5 5-5M3 15v6h18v-6" />
           </svg>
           <span>Install app</span>
         </button>
+        <a
+          class="tool"
+          href="https://github.com/dvolgyes/peerjet"
+          aria-label="GitHub"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M9 22v-4c-3 1-4-1-5-2m11 6v-4q0-2-1-2c8-1 8-8 5-10V2l-4 2q-3-1-6 0L5 2v4c-3 2-3 9 5 10q-1 1-1 2"
+            />
+          </svg>
+          <span>GitHub</span>
+        </a>
         <button
           id="help"
           type="button"
@@ -54,21 +71,21 @@
         >
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
             <path
-              d="M9.2 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4.5M12 18h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0"
+              d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9c0-4 7-4 6 0 0 2-3 2-3 4m0 4h.1"
             />
           </svg>
         </button>
         <button id="theme" type="button" aria-label="Switch to dark theme">
+          <svg class="icon moon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z" />
+          </svg>
           <svg class="icon sun" viewBox="0 0 24 24" aria-hidden="true">
             <path
-              d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0"
+              d="M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"
             />
           </svg>
-          <svg class="icon moon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z" />
-          </svg>
         </button>
-      </span>
+      </nav>
     </header>
     <p class="hint" id="install-hint" hidden>
       To install, open the browser's Share menu, then choose Add to Home Screen.
@@ -84,7 +101,8 @@
       </form>
       <p>
         The computer next to the printer opens a print station. Phones and other
-        computers scan its QR code and send PDF, JPEG and PNG files to it.
+        computers connect to it under Connect &amp; Print: they scan its QR code
+        or enter its words or code. Then they send PDF, JPEG and PNG files.
       </p>
       <p>
         Public relays only help the devices find each other. The files go
@@ -120,28 +138,57 @@
 
     <main>
       <section id="home" class="home">
-        <h1 tabindex="-1">Print from any device<span>.</span></h1>
-        <p>
-          Open a print station on the computer next to the printer. Send files
-          to it from a phone or another computer.
-        </p>
-        <div class="entries">
-          <button class="entry ink" id="open-station" type="button">
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d="M7 9V3h10v6M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v7H7z"
-              />
-            </svg>
-            <strong>Open a print station</strong>
-            <small>On the computer that prints</small>
+        <div class="lead">
+          <div class="cmyk" aria-hidden="true">
+            <i></i><i></i><i></i><i></i>
+          </div>
+          <h1 tabindex="-1">Print from <br />any device<em>.</em></h1>
+        </div>
+        <div class="tickets">
+          <button class="ticket station" id="open-station" type="button">
+            <span class="body">
+              <strong class="title">Open a print station</strong>
+              <small>On the computer that prints</small>
+            </span>
+            <span class="stub">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M6 8V3h12v5M6 17H2V8h20v9h-4M6 14h12v8H6zm12-3h1" />
+              </svg>
+            </span>
           </button>
-          <button class="entry" id="open-sender" type="button">
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M4 4l17 8-17 8 3-8zm3 8h14" />
-            </svg>
-            <strong>Send to a printer</strong>
-            <small>Scan the code of a print station</small>
-          </button>
+          <div class="ticket connect">
+            <div class="body">
+              <strong class="title">Connect &amp; Print</strong>
+              <form id="connect-form" novalidate>
+                <label class="hide" for="connect-code"
+                  >Station words or code</label
+                >
+                <input
+                  id="connect-code"
+                  placeholder="Words or code"
+                  autocomplete="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  enterkeyhint="go"
+                  aria-describedby="connect-error"
+                />
+                <button type="submit" aria-label="Connect">
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 12h16m-7-7 7 7-7 7" />
+                  </svg>
+                </button>
+              </form>
+              <p class="error" id="connect-error" role="alert" hidden></p>
+            </div>
+            <button class="stub" type="button" id="scan-start">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6M7 7h3v3H7zm7 0h3v3h-3zm-7 7h3v3H7zm7 0h1v3h2"
+                />
+              </svg>
+              Scan QR
+            </button>
+          </div>
         </div>
       </section>
 
@@ -173,9 +220,7 @@
         <div class="role">
           <span
             ><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d="M7 9V3h10v6M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v7H7z"
-              /></svg
+              <path d="M6 8V3h12v5M6 17H2V8h20v9h-4M6 14h12v8H6zm12-3h1" /></svg
             >Print station</span
           >
           <span class="state" id="station-state" data-state="off"
@@ -271,32 +316,16 @@
         </p>
       </section>
 
-      <section id="sender" class="card" hidden data-stage="connect">
+      <section id="sender" class="card" hidden data-stage="scan">
         <div class="role">
           <span
             ><svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M4 4l17 8-17 8 3-8zm3 8h14" /></svg
+              <path d="M1 9 23 2l-8 20-4-9z" /></svg
             >Sender</span
           >
           <span class="state" id="sender-state" data-state="off"
             >Disconnected</span
           >
-        </div>
-        <div class="stage" data-for="connect">
-          <h1 tabindex="-1">Connect to a printer</h1>
-          <p>Scan the QR code on the print station.</p>
-          <button class="primary big" type="button" id="scan-start">
-            Scan QR code<svg
-              class="icon"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-            >
-              <path d="M4 8V4h4m8 0h4v4m0 8v4h-4M8 20H4v-4M4 12h16" />
-            </svg>
-          </button>
-          <button class="quiet" type="button" id="type-start">
-            Enter code manually
-          </button>
         </div>
         <div class="stage" data-for="scan">
           <h1 tabindex="-1">Scan the QR code</h1>
@@ -305,28 +334,8 @@
           </div>
           <p class="fine" id="scan-status" role="status">Starting the camera</p>
           <button class="quiet" type="button" id="scan-type">
-            Enter code manually
+            Enter the words or code instead
           </button>
-        </div>
-        <div class="stage" data-for="type">
-          <h1 tabindex="-1">Enter the station code</h1>
-          <form id="type-form">
-            <label for="type-code"
-              >The 10 words or the code that the station shows</label
-            >
-            <input
-              id="type-code"
-              autocomplete="off"
-              autocapitalize="none"
-              spellcheck="false"
-              required
-            />
-            <p class="warning" id="type-error" role="alert" hidden></p>
-            <div class="action">
-              <button type="button" id="type-back">Back</button>
-              <button class="primary" type="submit">Connect</button>
-            </div>
-          </form>
         </div>
         <div class="stage" data-for="send">
           <h1 id="sender-title" tabindex="-1">Connecting to the station</h1>

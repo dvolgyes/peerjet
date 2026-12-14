@@ -1,6 +1,7 @@
 /**
  * The peerjet page: the home view, or the station or the sender view that the fragment asks for (fragment.ts).
- * Without a fragment, the print-station/ page opens a station and the send/ page the sender view.
+ * Without a fragment, the print-station/ page opens a station, and the send/ page shows only the home view's entry
+ * for senders.
  * Each device shows only its own view.
  */
 
@@ -11,8 +12,8 @@ import { installable } from "peer-file-send/web/install.js";
 import { choose, follow, storage } from "peer-file-send/web/prefs.js";
 import { type Address, type Form, formOf, matches } from "../core/code.js";
 import { byId } from "./dom.js";
-import { read } from "./fragment.js";
-import { sender } from "./sender.js";
+import { parse, read } from "./fragment.js";
+import { type Sending, sender } from "./sender.js";
 import { station } from "./station.js";
 
 const views = ["home", "unlock", "station", "sender"] as const;
@@ -75,16 +76,47 @@ async function start(): Promise<void> {
     show("station");
     await station(page, await key, form, kept);
   };
-  const send = (at?: Address) => {
+  const field = byId("connect-code", HTMLInputElement);
+  const fault = byId("connect-error");
+  const blame = (text?: string) => {
+    fault.hidden = text === undefined;
+    fault.textContent = text ?? "";
+    field.setAttribute("aria-invalid", String(text !== undefined));
+  };
+  const back = (reason?: string) => {
+    show("home");
+    blame(reason);
+    field.focus();
+  };
+  let sending: Sending | undefined;
+  const sent = () => {
+    sending ??= sender({ tell, awake: keep("sender"), back });
     show("sender");
-    sender({ tell, awake: keep("sender") }, at);
+    return sending;
+  };
+  const send = (at: Address) => sent().connect(at);
+  let going = false;
+  const typed = async () => {
+    if (going) return;
+    going = true;
+    tell("Connecting…");
+    const found = await parse(field.value);
+    going = false;
+    if ("at" in found) return send(found.at);
+    tell("");
+    blame(`Check the words or code and try again. ${found.error}`);
+    field.focus();
   };
 
   byId("open-station").addEventListener(
     "click",
     () => void operate("words", false),
   );
-  byId("open-sender").addEventListener("click", () => send());
+  byId("connect-form", HTMLFormElement).addEventListener("submit", (event) => {
+    event.preventDefault();
+    void typed();
+  });
+  byId("scan-start").addEventListener("click", () => sent().scan());
 
   const found = await read(location.hash);
   if (found.kind === "sender") return send(found.at);
@@ -97,7 +129,7 @@ async function start(): Promise<void> {
     location.pathname,
   )?.[1];
   if (place === "print-station") return operate("words", false);
-  if (place === "send") return send();
+  byId("open-station").hidden = place === "send";
   show("home");
 
   async function unlock(at: Address): Promise<void> {

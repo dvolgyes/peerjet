@@ -18,3 +18,40 @@ test("the help lists the licences of the page", async ({ page }) => {
   await expect(page.locator("#licenses")).toContainText("pdf-lib");
   await expect(page.locator("#licenses")).toContainText("peer-file-send");
 });
+
+test("the station entry refuses an empty or a wrong code and keeps it", async ({
+  page,
+}) => {
+  await page.goto("./");
+  const field = page.getByRole("textbox", { name: "Station words or code" });
+  await expect(field).not.toBeFocused();
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect(page.locator("#connect-error")).toHaveText(
+    "Check the words or code and try again. The station code is empty.",
+  );
+  await field.fill("apple banana");
+  await field.press("Enter");
+  await expect(page.locator("#connect-error")).toContainText(
+    "Check the words or code and try again.",
+  );
+  await expect(field).toHaveValue("apple banana");
+  await expect(field).toBeFocused();
+  await expect(page.locator("#sender")).toBeHidden();
+});
+
+test("a scan without a camera returns to the entry with the reason", async ({
+  page,
+}) => {
+  await page.goto("./");
+  const field = page.getByRole("textbox", { name: "Station words or code" });
+  await field.fill("kept");
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, "mediaDevices", { value: undefined }),
+  );
+  await page.getByRole("button", { name: "Scan QR" }).click();
+  await expect(page.locator("#connect-error")).toHaveText(
+    "Camera unavailable. Enter the station words or code instead.",
+  );
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("kept");
+});
