@@ -4,9 +4,10 @@
 
 peerjet is now a Node IPP printer that writes PDFs to a spool folder. The owner wants to share printers instead: a
 **print station** (a device with printer access) shows a code and a QR code, and **senders** connect with that code and
-send files to print. The transport comes from `../peer-file-send` (pfs): Trystero signaling over trackers, Nostr and
-MQTT, a room ID or word phrase with a slow derivation, QR codes, and a negotiated data channel with an acknowledgement
-window and a chained digest. The visual design comes from the untracked `folio/` folder ("Folio · Print station").
+send files to print. The transport comes from the `peer-file-send` package (pfs): Trystero signaling over trackers,
+Nostr and MQTT, a room ID or word phrase with a slow derivation, QR codes, and a negotiated data channel with an
+acknowledgement window and a chained digest. The visual design comes from the untracked `folio/` folder ("Folio · Print
+station").
 
 Four products, one protocol:
 
@@ -30,6 +31,10 @@ This document is the reference plan for all stages; update it when a decision ch
 | 12 | Where the kept code goes | URL fragment `#station=CODE` (never sent to the server). Sender links keep the plain pfs form `#CODE`. |
 | 15 | Fake stations | The station code is derived from the station key (ADR 0002); a sender talks only to the peer whose verified Trystero `userId` gives its code. |
 | 16 | Where a kept key lives | In the operator's password manager: the page has a password field for the key; the CLI reads a key file. No recovery words. |
+| 17 | Test relay hub (2026-12-14) | pfs exports it as `peer-file-send/testing/hub.js`. |
+| 18 | pfs web parts (2026-12-14) | pfs exports all its page parts, the page build, the licence inventory and the test helpers in one release, before increment 6. |
+| 19 | Hub packages (2026-12-14) | `ws` and `mqtt-packet` are regular pfs dependencies, not optional peers. |
+| 20 | Shipped shrinkwrap (2026-12-14) | pfs publishes a shrinkwrap with only the runtime tree; the repository keeps the full file. |
 
 Earlier open questions 6 (`orientation-requested` for PDF/PWG) and 7 (TLA+ timing) stay open; 7 is placed in the release
 increment below.
@@ -50,8 +55,7 @@ increment below.
 - `transfer.ts`, `wire.ts`, `digest.ts`, `id.ts`, `phrase.ts`, `qr.ts`, `text.ts`, `name.ts`, `config.ts`,
   `signaling.ts` are exported unchanged.
 - Check: every pfs unit, e2e and browser test passes with no behaviour change.
-- Until a pfs release exists, peerjet uses `"peer-file-send": "file:../peer-file-send"`; CI on GitHub needs the released
-  version (blocker for CI only).
+- peerjet installs `peer-file-send` from npm (`^0.3.1`) and needs no pfs checkout next to it.
 
 **peerjet layout after the redesign.**
 
@@ -237,11 +241,15 @@ Each ends with `pre-commit run --all` and one commit per repository; nothing is 
     18 runs with no drop (joins took 3 to 10 s). The sessions get no join event for a hung setup, so they cannot repair
     it; a station or sender in a browser or a CLI is one peer per process. Dependencies: peerjet uses `peer-file-send`
     as `file:../peer-file-send`, and the e2e test imports the relay hub from the sibling checkout
-    (`../peer-file-send/dist/tests/relay-hub`); CI needs a pfs release and a hub it can reach. Moved to increment 6: the
-    station page needs `defaults` and `mediaList` for conversion, and `ipp/printer.ts` imports `node:crypto`.
+    (`../peer-file-send/dist/tests/relay-hub`); the pfs transition (section below) removed both. Moved to increment 6:
+    the station page needs `defaults` and `mediaList` for conversion, and `ipp/printer.ts` imports `node:crypto`.
 06. **Web pages** (Folio design, DM Sans self-hosted with its licence). Check: Playwright in Chromium and Firefox with
     one station page and two sender pages; `print()` replaced by a recorder; kept-code URL with the key field; a CSP
-    violation or console error fails the test.
+    violation or console error fails the test. The pages use the pfs exports with the app name `peerjet`.
+    `peer-file-send/build/web.js` makes the page: `build()` in library mode, with the extra CSP source `frame-src blob:`
+    for the print frame. `build/licenses.js` makes the licence list, and `build/serve.js` serves the page in the tests.
+    The page imports `web/*.js` for the scanner, the QR drawing, the theme, help, install and progress. The tests use
+    the `testing/fixtures.js` Playwright fixtures and `testing/bridge.js`.
 07. **Pages deployment** workflow (pinned actions), when you ask to push.
 08. **CLI station** (later): terminal QR, `--key` and `--new-key`, `lp`, `--printer`, `--list-printers`. Check: e2e with
     a fake `lp` on `PATH`, then one real print to a CUPS queue that points at the peerjet IPP spool.
@@ -249,6 +257,19 @@ Each ends with `pre-commit run --all` and one commit per repository; nothing is 
     job state follows the result.
 10. **Release preparation:** README with limits and accepted risks, TLA+ model of the station queue (many senders,
     reconnects, no double print, every file gets one result), your decision on the security review.
+
+## pfs transition (done, 2026-12-14)
+
+peerjet keeps no copy of pfs code and uses only released pfs versions. pfs 0.3.0 exports `core/check.js`, `web/*.js`,
+`build/web.js`, `build/licenses.js`, `build/serve.js` and `testing/*.js`. Each app on the origin has its own storage
+keys, cache and licence list. pfs 0.3.1 turns off the built-in werift STUN server, so an empty STUN list contacts no
+server. It also publishes a shrinkwrap with only the runtime tree: with 0.2.0 and 0.3.0, every install took 1.5 GB of
+pfs development tools. peerjet `src/core/protocol.ts` takes its value checks from `peer-file-send/core/check.js`.
+`src/link/net.ts` picks the `relays`, `stun` and `polyfill` fields of the pfs room options. `src/link/link.test.ts`
+takes the relay hub from `peer-file-send/testing/hub.js`. `.npmrc` no longer has `install-links`. Checks: pfs unit
+112/112, e2e 46/46 and browser 150 passed (4 skipped). A pfs package test installs the packed package through a loopback
+registry and allows no extraneous package. The published 0.3.0 was identical to a pack of its tag. A fresh peerjet clone
+with no pfs checkout next to it passed `npm ci` and `npm test` (106/106). `npm audit signatures` passed.
 
 ## Verification
 
@@ -264,6 +285,7 @@ Each ends with `pre-commit run --all` and one commit per repository; nothing is 
 - peerjet: new `PLAN.md`, `docs/adr/*`, `src/core/*`, `src/link/*`, `src/web/*`, `src/cli/*`; changed
   `src/pdf/writer.ts`, `src/convert/*`, `src/server.ts`, `src/cli.ts`, `package.json`, `README.md`, `scripts/run.sh`.
 - pfs: `package.json` (`exports`), `src/p2p/session.ts` → `room.ts` plus pair policy, `src/core/id.ts` (`appId`),
-  `src/web/main.ts` (scanner split).
-- Reused as is: pfs `src/core/{transfer,digest,id,phrase,qr,text,name}.ts`, `src/p2p/{wire,signaling,config,watch}.ts`,
-  `tests/relay-hub/hub.ts`, `scripts/web.mjs` (pattern); peerjet `src/convert/{media,jpeg,pdf,pages}.ts`, `src/ipp/*`.
+  `src/web/main.ts` (scanner split, done in 0.3.0).
+- Reused as is: pfs `src/core/{transfer,digest,id,phrase,qr,text,name,check}.ts`,
+  `src/p2p/{wire,signaling,config,watch}.ts`, `src/testing/*`, `src/build/*`, `src/web/*`; peerjet
+  `src/convert/{media,jpeg,pdf,pages}.ts`, `src/ipp/*`.
