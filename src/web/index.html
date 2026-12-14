@@ -208,29 +208,6 @@
         </div>
       </section>
 
-      <section id="unlock" class="card bare" hidden>
-        <h1 tabindex="-1">Reopen the station</h1>
-        <p>
-          This link keeps a station code. Enter the station key that you kept,
-          and the station opens with the same code.
-        </p>
-        <form id="unlock-form">
-          <label for="unlock-key">Station key</label>
-          <input
-            id="unlock-key"
-            type="password"
-            autocomplete="current-password"
-            spellcheck="false"
-            required
-          />
-          <p class="warning" id="unlock-error" role="alert" hidden></p>
-          <div class="action">
-            <button type="button" id="unlock-new">Open with a new code</button>
-            <button class="primary" type="submit">Open the station</button>
-          </div>
-        </form>
-      </section>
-
       <section id="station" class="card bare" hidden>
         <div class="pair">
           <div class="qr">
@@ -286,32 +263,6 @@
           No files yet. Senders scan the QR code to send files here.
         </p>
         <ul class="queue" id="queue"></ul>
-        <details id="keep">
-          <summary>Keep this code</summary>
-          <label class="switch"
-            ><input type="checkbox" id="keep-on" /> Keep the code in this page's
-            address</label
-          >
-          <div id="keep-key-box" hidden>
-            <p>
-              Bookmark this page. To reopen the station with the same code, the
-              page asks for this key. Anyone with the key can act as this
-              station, so keep it secret.
-            </p>
-            <label for="keep-key">Station key</label>
-            <input
-              id="keep-key"
-              type="password"
-              readonly
-              autocomplete="off"
-              spellcheck="false"
-            />
-            <div class="action">
-              <button type="button" id="copy-key">Copy the key</button>
-              <button type="button" id="new-code">Make a new code</button>
-            </div>
-          </div>
-        </details>
         <p class="fine awake" hidden>
           The screen stays on while the station is open.
         </p>

@@ -167,32 +167,21 @@ test("a file over its size limit shows its reason at the station and at its send
   await expect(shown.getByRole("button")).toHaveCount(0);
 });
 
-test("a kept station reopens with the same code after its key is entered", async ({
+test("the web station cannot keep its code, and an old kept link opens the home view", async ({
   context,
 }) => {
   const desk = await context.newPage();
   const words = await station(desk);
-  await desk.getByText("Keep this code").click();
-  await desk.getByLabel("Keep the code in this page's address").check();
-  const key = await desk.locator("#keep-key").inputValue();
-  expect(key).not.toBe("");
-  const kept = desk.url();
-  expect(new URL(kept).hash).toBe(`#station=${words}`);
+  await expect(desk.getByText("Keep this code")).toHaveCount(0);
+  await expect(desk.locator('input[type="password"]')).toHaveCount(0);
   await desk.close();
 
-  const again = await context.newPage();
-  await again.goto(kept);
-  await again.getByRole("textbox", { name: "Station key" }).fill("not a key");
-  await again.getByRole("button", { name: "Open the station" }).click();
-  await expect(again.locator("#unlock-error")).toHaveText(
-    "This is not a station key.",
-  );
-  await again.getByRole("textbox", { name: "Station key" }).fill(key);
-  await again.getByRole("button", { name: "Open the station" }).click();
-  await expect(again.locator("#station-state")).toHaveText("Listening");
-  expect(
-    (await again.locator("#station-words li").allTextContents()).join("-"),
-  ).toBe(words);
+  const old = await context.newPage();
+  await old.goto(`./#station=${words}`);
+  await expect(old.locator("#toast")).toContainText("command line");
+  await expect(old.locator("#home")).toBeVisible();
+  await expect(old.locator('input[type="password"]')).toHaveCount(0);
+  expect(new URL(old.url()).hash).toBe("");
 });
 
 test("a sender's file arrives when the station's file channel reports open late", async ({

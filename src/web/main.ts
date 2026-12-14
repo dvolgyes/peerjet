@@ -5,7 +5,7 @@
  * Each device shows only its own view.
  */
 
-import { createIdentity, importIdentity } from "peer-file-send/p2p/room.js";
+import { createIdentity } from "peer-file-send/p2p/room.js";
 import { Awake, screenLock } from "peer-file-send/web/awake.js";
 import { help } from "peer-file-send/web/help.js";
 import { installable } from "peer-file-send/web/install.js";
@@ -15,13 +15,13 @@ import {
   type Store,
   storage,
 } from "peer-file-send/web/prefs.js";
-import { type Address, type Form, formOf, matches } from "../core/code.js";
+import { type Address, type Form } from "../core/code.js";
 import { byId } from "./dom.js";
 import { parse, read } from "./fragment.js";
 import { type Sending, sender } from "./sender.js";
 import { station } from "./station.js";
 
-const views = ["home", "unlock", "station", "sender"] as const;
+const views = ["home", "station", "sender"] as const;
 type View = (typeof views)[number];
 
 function show(view: View): void {
@@ -99,9 +99,9 @@ async function start(): Promise<void> {
     tell,
     awake: keep("station"),
   };
-  const operate = async (form: Form, kept: boolean, key = createIdentity()) => {
+  const operate = async (form: Form) => {
     show("station");
-    await station(page, await key, form, kept);
+    await station(page, await createIdentity(), form);
   };
   const field = byId("connect-code", HTMLInputElement);
   const fault = byId("connect-error");
@@ -135,10 +135,7 @@ async function start(): Promise<void> {
     field.focus();
   };
 
-  byId("open-station").addEventListener(
-    "click",
-    () => void operate("words", false),
-  );
+  byId("open-station").addEventListener("click", () => void operate("words"));
   byId("connect-form", HTMLFormElement).addEventListener("submit", (event) => {
     event.preventDefault();
     void typed();
@@ -147,7 +144,6 @@ async function start(): Promise<void> {
 
   const found = await read(location.hash);
   if (found.kind === "sender") return send(found.at);
-  if (found.kind === "station") return unlock(found.at);
   if (found.kind === "error") {
     history.replaceState(null, "", location.pathname);
     tell(`The link is broken. ${found.error}`);
@@ -155,40 +151,9 @@ async function start(): Promise<void> {
   const place = /\/(print-station|send)\/(?:index\.html)?$/.exec(
     location.pathname,
   )?.[1];
-  if (place === "print-station") return operate("words", false);
+  if (place === "print-station") return operate("words");
   byId("open-station").hidden = place === "send";
   show("home");
-
-  async function unlock(at: Address): Promise<void> {
-    const form = formOf(at);
-    if (form === undefined) {
-      tell("This link holds no station code.");
-      return show("home");
-    }
-    const fail = byId("unlock-error");
-    byId("unlock-new").addEventListener(
-      "click",
-      () => void operate(form, false),
-    );
-    const open = async () => {
-      const text = byId("unlock-key", HTMLInputElement).value.trim();
-      const identity = await importIdentity(text).then(
-        async (key) => ((await matches(at, key.userId)) ? key : "other"),
-        () => "broken" as const,
-      );
-      fail.hidden = typeof identity !== "string";
-      if (identity === "broken")
-        fail.textContent = "This is not a station key.";
-      else if (identity === "other")
-        fail.textContent = "This key belongs to another station code.";
-      else await operate(form, true, Promise.resolve(identity));
-    };
-    byId("unlock-form", HTMLFormElement).addEventListener("submit", (event) => {
-      event.preventDefault();
-      void open();
-    });
-    show("unlock");
-  }
 }
 
 void start();

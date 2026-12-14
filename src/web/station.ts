@@ -6,11 +6,7 @@
  */
 
 import { defaults as relays, stun } from "peer-file-send/p2p/config.js";
-import {
-  createIdentity,
-  exportIdentity,
-  type Identity,
-} from "peer-file-send/p2p/room.js";
+import type { Identity } from "peer-file-send/p2p/room.js";
 import type { Store } from "peer-file-send/web/prefs.js";
 import { size } from "peer-file-send/web/progress.js";
 import { draw } from "peer-file-send/web/draw.js";
@@ -30,7 +26,7 @@ import { names } from "../core/kind.js";
 import { type Blocked, open, type Station } from "../link/station.js";
 import { convert, limits as pages } from "./convert.js";
 import { button, byId, make } from "./dom.js";
-import { kept, value } from "./fragment.js";
+import { value } from "./fragment.js";
 import { Sheet } from "./print.js";
 
 /** What the station view needs from the page. */
@@ -77,7 +73,6 @@ export async function station(
   page: Page,
   identity: Identity,
   form: Form,
-  keep: boolean,
 ): Promise<void> {
   const state = byId("station-state");
   const name = byId("station-name", HTMLInputElement);
@@ -86,9 +81,6 @@ export async function station(
   const warning = byId("station-warning");
   const queue = byId("queue", HTMLUListElement);
   const empty = byId("queue-empty");
-  const keepOn = byId("keep-on", HTMLInputElement);
-  const keepBox = byId("keep-key-box");
-  const key = byId("keep-key", HTMLInputElement);
   const toggles = [
     ...document.querySelectorAll<HTMLButtonElement>("#station [data-form]"),
   ];
@@ -113,21 +105,8 @@ export async function station(
   setInterval(() => save(parse(JSON.stringify(marks), Date.now())), 60_000);
 
   name.value = page.store?.get("name") ?? name.value;
-  keepOn.checked = keep;
 
   const busy = () => entries.some((e) => !e.done);
-
-  const fragment = () => {
-    keepBox.hidden = !keepOn.checked;
-    key.value = keepOn.checked ? exportIdentity(identity) : "";
-    history.replaceState(
-      null,
-      "",
-      keepOn.checked && at !== undefined
-        ? kept(at)
-        : `${location.pathname}${location.search}`,
-    );
-  };
 
   const show = (address: Address) => {
     at = address;
@@ -145,7 +124,7 @@ export async function station(
         "aria-checked",
         String(toggle.dataset.form === String(form)),
       );
-    fragment();
+    history.replaceState(null, "", `${location.pathname}${location.search}`);
   };
 
   const finish = (e: Entry, outcome: Outcome, reason?: string) => {
@@ -356,17 +335,6 @@ export async function station(
     if (label === "") page.store?.remove("name");
     else page.store?.set("name", label);
     void restart(() => {});
-  });
-  keepOn.addEventListener("change", fragment);
-  byId("copy-key").addEventListener("click", () => {
-    void navigator.clipboard
-      .writeText(exportIdentity(identity))
-      .then(() => page.tell("The key is copied."));
-  });
-  byId("new-code").addEventListener("click", () => {
-    void restart(async () => {
-      identity = await createIdentity();
-    });
   });
   byId("copy-code").addEventListener("click", () => {
     if (at === undefined) return;

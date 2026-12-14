@@ -27,10 +27,10 @@ This document is the reference plan for all stages; update it when a decision ch
 | 8 | Reuse of pfs | pfs is reorganized so that it exports its primitives; pfs itself and peerjet import them from the `peer-file-send` package. No separate core project. |
 | 9 | When bytes move | On arrival: the station accepts each offer within limits and holds the file; the operator previews and decides later. |
 | 10 | Design | Since 2026-12-14: the "Ticket + CMYK" design of the owner's local design guide (not in git): two ticket cards with a perforated stub, and a CMYK dot mark. It replaces Folio. Page mechanics (CSP, import map, scanner, help) from pfs. |
-| 11 | Code lifetime | Ephemeral by default. An opt-in long-term mode keeps the code in the station page URL, so a bookmark keeps the station. |
-| 12 | Where the kept code goes | URL fragment `#station=CODE` (never sent to the server). Sender links keep the plain pfs form `#CODE`; since 2026-12-14 they open the `send/` page, and the root page still accepts them. |
+| 11 | Code lifetime | Ephemeral in the web page. Since 2026-12-14 only the CLI keeps a code (decision 28). |
+| 12 | Where the kept code goes | Until 2026-12-14 the URL fragment `#station=CODE`; since decision 28 such a link opens the home view with a message. Sender links keep the plain pfs form `#CODE`; since 2026-12-14 they open the `send/` page, and the root page still accepts them. |
 | 15 | Fake stations | The station code is derived from the station key (ADR 0002); a sender talks only to the peer whose verified Trystero `userId` gives its code. |
-| 16 | Where a kept key lives | In the operator's password manager: the page has a password field for the key; the CLI reads a key file. No recovery words. |
+| 16 | Where a kept key lives | In a key file that the CLI reads (decision 28). No recovery words. |
 | 17 | Test relay hub (2026-12-14) | pfs exports it as `peer-file-send/testing/hub.js`. |
 | 18 | pfs web parts (2026-12-14) | pfs exports all its page parts, the page build, the licence inventory and the test helpers in one release, before increment 6. |
 | 19 | Hub packages (2026-12-14) | `ws` and `mqtt-packet` are regular pfs dependencies, not optional peers. |
@@ -38,6 +38,7 @@ This document is the reference plan for all stages; update it when a decision ch
 | 24 | peerjet shrinkwrap (2026-12-14) | peerjet also publishes a runtime shrinkwrap and pins its direct dependencies to exact versions. The repository keeps `package-lock.json`; the release writes the shrinkwrap from it (`scripts/shrinkwrap.mjs`). An install takes all 8 WebRTC platform builds and keeps the pfs packages nested: npm installs every entry of a shipped shrinkwrap and nothing else, so a cut file gives 0 builds (tested in pfs). |
 | 26 | Published PDF (2026-12-14) | Publishing `NNNN.pdf` commits the job. Cancel-Job is refused once publishing starts; recovery completes an unfinished job whose PDF exists (`tla/JobSpool.tla`). |
 | 27 | Reprint guard (2026-12-14) | A station reload must not bring a printed file back to the operator without a warning. The station tab keeps the operator's decisions and the SHA-256 of each file whose print started, for 1 hour, in session storage; the queue answers re-offers from the decisions, and the page warns before a second print of the same file. The sender never sends a hash, and the station never prints from a stored file. |
+| 28 | Kept code (2026-12-14) | The web page has no "Keep this code" option and no key field: each web station has a new code. Only the CLI station keeps a code, with its key file. |
 
 Earlier open questions 6 (`orientation-requested` for PDF/PWG) and 7 (TLA+ timing) stay open; 7 is placed in the release
 increment below.
@@ -119,10 +120,9 @@ converter checks pages and pixels.
 
 - Connect: station name, QR, toggle "10 words" or "128-bit code" (both derived from the station key, ADR 0002), Copy
   code, state "Listening".
-- Long-term mode: a "Keep this code" switch rewrites the address to `#station=CODE` with `history.replaceState` and
-  shows the station key in a password field, so a password manager saves it; on a later load the page asks for the key
-  and uses it only if it gives the code. Without the switch the fragment is removed after reading, as in pfs. A "New
-  code" action makes a new key.
+- No long-term mode (decision 28): the key exists only in memory, and each page load makes a new code. The page removes
+  the fragment after reading, as in pfs. An old `#station=CODE` link opens the home view and says that only the command
+  line keeps a station code.
 - A warning when another peer announces the station role.
 - Queue: per file the name (bold), sender name marked "not verified", size, pages, and a preview.
 - Print: the click opens the browser print dialog for the converted PDF. After the dialog closes the operator chooses
@@ -193,9 +193,9 @@ failed → aborted). The spool sink stays as `--spool DIR` for local use and tes
 | Sender → station | Replay or double print after reconnect | `(token, file)` record | Re-offer after reconnect gets the old result, no second print |
 | Sender → sender | A sender poses as the station and receives other senders' files | Key-bound code (ADR 0002): a sender talks only to the peer whose verified `userId` gives its code; station warns on a second station claim | A peer with another key that announces `role: station` gets no `hello`, token or file |
 | Sender → sender | IP exposure and messages in the full mesh | Senders ignore non-station peers; stated limit | A sender's message to another sender has no effect |
-| Station key | Key theft from the page, the address, the process list or a file | Key only in memory, a password field or a file of mode 0600; never in the address or an argument | Kept-mode address holds only the code; a group-readable key file is refused |
+| Station key | Key theft from the page, the address, the process list or a file | Key only in memory (web) or a file of mode 0600 (CLI); never in the address or an argument | The web page has no key field; a group-readable key file is refused |
 | Peer → UI / terminal | Markup or escapes in names and notes | `textContent` only; pfs `text.ts`; note length limit | Names with HTML and ANSI escapes; a note with HTML shows as text; an over-long note refuses the offer |
-| Kept code | Bookmark or synced history leaks the code | Opt-in only, fragment only, "New code" rotates | Without the switch the fragment is gone after load |
+| Kept code | Bookmark or synced history leaks the code | The web page keeps no code (decision 28); the CLI keeps it in its key file | The fragment is gone after load |
 | CLI → OS | Command injection through printer or file name | `spawn` with an argument array, `--`, printer name from `lpstat` | Printer name `x;rm`, file name `-o foo` |
 | IPP bridge | Remote use of the local printer | Binds `127.0.0.1` by default (as now) | — |
 | Crypto | ID lengths, derivations, a long-lived code, the key-to-code derivation | pfs ADR 0002 unchanged except `appId` and the kept-code lifetime; ADR 0002 code derivation over Trystero's verified `userId` | Open for specialist review; a release needs your decision, as in pfs |

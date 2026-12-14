@@ -792,27 +792,7 @@ button.primary {
   font-weight: 700;
 }
 
-details {
-  margin-top: 20px;
-  text-align: left;
-  border-top: 2px dashed var(--line);
-  padding-top: 14px;
-}
-
-summary {
-  cursor: pointer;
-  font-weight: 700;
-  color: var(--muted);
-}
-
-label {
-  display: block;
-  font-weight: 700;
-  margin: 14px 0 6px;
-  text-align: left;
-}
-
-input:not([type="checkbox"], .name, #connect-code) {
+input:not(.name, #connect-code) {
   width: 100%;
   min-height: 48px;
   padding: 12px 14px;
@@ -820,25 +800,6 @@ input:not([type="checkbox"], .name, #connect-code) {
   border: 1px solid var(--line);
   background: var(--paper);
   color: var(--text);
-}
-
-.switch {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  font-weight: 400;
-}
-
-.action {
-  display: flex;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 16px;
-}
-
-.action button:not(.primary) {
-  background: var(--tool);
 }
 
 #sender .stage {

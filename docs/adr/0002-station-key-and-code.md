@@ -41,9 +41,8 @@ field that takes the key is enough.
   to any other peer: no `hello`, no token and no file. If two peers give the code, the sender stops and says why.
 - The station warns its operator when another peer announces the station role.
 - Ephemeral mode (decision 11): the key exists only in memory and is lost when the page closes.
-- Kept mode (decisions 11 and 12): the page shows the key in a password field with the station name as the user name, so
-  a password manager can save it and fill it again. The address keeps `#station=CODE`. On load, the page asks for the
-  key of that code and uses it only if the key gives the code. The key is never in the address.
+- Kept mode: only the CLI keeps a key (PLAN.md decision 28, 2026-12-14). The web page kept mode, with a key field and a
+  `#station=CODE` address, was removed; an old link of that form opens the home view with a message.
 - The CLI station reads the key from a file (`--key FILE`, refused if other users can read it) and can write a new key
   file. A key never goes in an argument, because other local users can read the process list.
 
