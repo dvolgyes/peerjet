@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { EventEmitter, once } from "node:events";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
@@ -508,6 +509,126 @@ void test("close waits for the job record writes that started before it", async 
     await Promise.race([saved, Promise.resolve("pending")]),
     "saved",
   );
+});
+
+void test("Cancel-Job is refused once the PDF is being published, and the job completes", async () => {
+  const p = await start("seal");
+  try {
+    const gate = new EventEmitter();
+    const reached = new Promise<number>((ok) => {
+      const publish = p.spool.publish.bind(p.spool);
+      p.spool.publish = async (id) => {
+        ok(id);
+        await once(gate, "open");
+        return publish(id);
+      };
+    });
+    await ipp(p, message(p, Op.printJob, [pdfFormat]), pdf);
+    const id = await reached;
+    const refused = await ipp(
+      p,
+      message(p, Op.cancelJob, [attr.integer("job-id", id)]),
+    );
+    gate.emit("open");
+    assert.equal(refused.code, Status.notPossible);
+    const rec = await settle(p, id);
+    assert.equal(rec.state, JobState.completed);
+  } finally {
+    await p.close();
+  }
+});
+
+void test("recovery completes a job whose PDF was published before the restart", async () => {
+  const a = await start("adopt");
+  await a.close();
+  const rec = {
+    ...draft(1),
+    state: JobState.processing,
+    received: true,
+    size: pdf.length,
+  };
+  await writeFile(join(a.spool.work, "0001.json"), JSON.stringify(rec));
+  await writeFile(a.spool.inputPath(1), pdf);
+  await writeFile(a.spool.pdfPath(1), pdf);
+  const b = await start("adopt");
+  try {
+    const got = await settle(b, 1);
+    assert.equal(got.state, JobState.completed);
+    assert.equal(got.pdf, b.spool.pdfPath(1));
+    assert.deepEqual(await readdir(b.spool.work), ["0001.json"]);
+  } finally {
+    await b.close();
+  }
+});
+
+void test("recovery removes the private files that a finished job left behind", async () => {
+  const a = await start("tidy");
+  await a.close();
+  const rec = { ...draft(1), state: JobState.canceled, received: true };
+  await writeFile(join(a.spool.work, "0001.json"), JSON.stringify(rec));
+  await writeFile(a.spool.inputPath(1), pdf);
+  await writeFile(a.spool.outputPath(1), pdf);
+  const b = await start("tidy");
+  try {
+    assert.deepEqual(await readdir(b.spool.work), ["0001.json"]);
+  } finally {
+    await b.close();
+  }
+});
+
+void test("a job canceled during its Send-Document upload keeps no document", async () => {
+  const p = await start("late");
+  try {
+    const id = jobId(await ipp(p, message(p, Op.createJob)));
+    const job = attr.integer("job-id", id);
+    const url = new URL(p.uri.replace(/^ipp:/, "http:"));
+    const req = httpRequest({
+      host: url.hostname,
+      port: url.port,
+      path: url.pathname,
+      method: "POST",
+      headers: { "content-type": "application/ipp" },
+    });
+    const answer = new Promise<Message | undefined>((ok, fail) => {
+      req.on("error", fail);
+      req.on("response", (res) => {
+        const parts: Buffer[] = [];
+        res.on("data", (c: Buffer) => parts.push(c));
+        res.on("end", () => {
+          const d = decode(Buffer.concat(parts));
+          ok(d.kind === "ok" ? d.msg : undefined);
+        });
+      });
+    });
+    req.write(
+      message(p, Op.sendDocument, [
+        job,
+        attr.boolean("last-document", true),
+        pdfFormat,
+      ]),
+    );
+    req.write(pdf.subarray(0, 100));
+    let tries = 0;
+    for await (const _ of setInterval(10)) {
+      const names = await readdir(p.spool.work);
+      if (names.some((n) => n.endsWith(".in")) || ++tries >= 300) break;
+    }
+    const canceled = await ipp(p, message(p, Op.cancelJob, [job]));
+    assert.equal(canceled.code, Status.ok);
+    req.end(pdf.subarray(100));
+    const sent = await answer;
+    assert.equal(sent?.code, Status.notPossible);
+    const rec = p.jobs.get(id);
+    assert.equal(rec?.state, JobState.canceled);
+    assert.equal(rec?.message, "Canceled.");
+    await p.spool.settle();
+    assert.deepEqual(
+      (await readdir(p.spool.work)).filter((n) => !n.endsWith(".json")),
+      ["next"],
+    );
+  } finally {
+    await p.close();
+  }
 });
 
 void test("a job-name with controls is filtered and truncated at a character boundary", async () => {

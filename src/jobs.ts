@@ -43,6 +43,13 @@ export function isTerminal(state: number): boolean {
   return terminal.has(state);
 }
 
+function exists(path: string): Promise<boolean> {
+  return stat(path).then(
+    () => true,
+    () => false,
+  );
+}
+
 interface Live {
   abort?: AbortController;
   timer?: NodeJS.Timeout;
@@ -58,6 +65,7 @@ export class Jobs extends EventEmitter<{ "job:completed": [Completed] }> {
   private readonly table = new Map<number, JobRecord>();
   private readonly live = new Map<number, Live>();
   private readonly queue: number[] = [];
+  private readonly sealed = new Set<number>();
   private running = 0;
 
   private readonly spool: Spool;
@@ -78,17 +86,24 @@ export class Jobs extends EventEmitter<{ "job:completed": [Completed] }> {
     )) {
       this.table.set(rec.id, rec);
       // oxlint-disable-next-line no-await-in-loop -- start() queues jobs in call order, so jobs requeue in id order
-      if (!isTerminal(rec.state)) await this.restore(rec);
+      await (isTerminal(rec.state)
+        ? this.spool.discard(rec.id)
+        : this.restore(rec));
     }
     await this.prune();
   }
 
+  /** Resume an interrupted job; a published PDF completes it, because publishing is the commit. */
   private async restore(rec: JobRecord): Promise<void> {
-    const present = await stat(this.spool.inputPath(rec.id)).then(
-      () => true,
-      () => false,
-    );
-    if (rec.received && present) {
+    if (await exists(this.spool.pdfPath(rec.id))) {
+      rec.pdf = this.spool.pdfPath(rec.id);
+      await this.finish(
+        rec,
+        JobState.completed,
+        "job-completed-successfully",
+        "Completed before a restart.",
+      );
+    } else if (rec.received && (await exists(this.spool.inputPath(rec.id)))) {
       rec.state = JobState.pending;
       this.log.info(`job ${rec.id}: requeued after restart`);
       await this.spool.discard(rec.id, { keepInput: true });
@@ -163,22 +178,26 @@ export class Jobs extends EventEmitter<{ "job:completed": [Completed] }> {
     rec: JobRecord,
     body: AsyncIterable<Buffer>,
     limit: number,
-  ): Promise<Received> {
+  ): Promise<Received | { kind: "closed" }> {
     const timer = this.live.get(rec.id)?.timer;
     if (timer) clearTimeout(timer);
-    try {
-      const got = await this.spool.receive(rec.id, body, limit);
-      if (got.kind === "ok") {
-        rec.size = got.size;
-        rec.received = got.size > 0;
-      }
-      return got;
-    } catch (error) {
-      this.log.info(
-        `job ${rec.id}: upload interrupted (${error instanceof Error ? error.message : String(error)})`,
-      );
-      return { kind: "interrupted" };
+    const got = await this.spool
+      .receive(rec.id, body, limit)
+      .catch((error: unknown): Received => {
+        this.log.info(
+          `job ${rec.id}: upload interrupted (${error instanceof Error ? error.message : String(error)})`,
+        );
+        return { kind: "interrupted" };
+      });
+    if (isTerminal(rec.state)) {
+      await this.spool.discard(rec.id);
+      return { kind: "closed" };
     }
+    if (got.kind === "ok") {
+      rec.size = got.size;
+      rec.received = got.size > 0;
+    }
+    return got;
   }
 
   /** Close document input and queue the job for conversion. */
@@ -191,8 +210,9 @@ export class Jobs extends EventEmitter<{ "job:completed": [Completed] }> {
     this.pump();
   }
 
-  /** Cancel a job that is not finished yet. */
-  async cancel(rec: JobRecord): Promise<void> {
+  /** Cancel a job that is not finished yet; return false when its PDF is already being published. */
+  async cancel(rec: JobRecord): Promise<boolean> {
+    if (this.sealed.has(rec.id)) return false;
     const live = this.live.get(rec.id);
     live?.abort?.abort(new Error("canceled"));
     await this.finish(
@@ -201,6 +221,7 @@ export class Jobs extends EventEmitter<{ "job:completed": [Completed] }> {
       "job-canceled-by-user",
       "Canceled.",
     );
+    return true;
   }
 
   /** Move a job to a final state and remove its private data. */
@@ -269,6 +290,7 @@ export class Jobs extends EventEmitter<{ "job:completed": [Completed] }> {
           message: out.message,
         };
       } else {
+        this.sealed.add(rec.id);
         const pdfPath = await this.spool.publish(rec.id);
         rec.pdf = pdfPath;
         rec.pages = out.pages;
@@ -309,6 +331,7 @@ export class Jobs extends EventEmitter<{ "job:completed": [Completed] }> {
       await this.finish(rec, done.state, done.reason, done.message);
       if (event) this.emit("job:completed", event);
     }
+    this.sealed.delete(rec.id);
     await this.prune();
   }
 

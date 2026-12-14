@@ -36,6 +36,7 @@ This document is the reference plan for all stages; update it when a decision ch
 | 19 | Hub packages (2026-12-14) | `ws` and `mqtt-packet` are regular pfs dependencies, not optional peers. |
 | 20 | Shipped shrinkwrap (2026-12-14) | pfs publishes a shrinkwrap with only the runtime tree; the repository keeps the full file. |
 | 24 | peerjet shrinkwrap (2026-12-14) | peerjet also publishes a runtime shrinkwrap and pins its direct dependencies to exact versions. The repository keeps `package-lock.json`; the release writes the shrinkwrap from it (`scripts/shrinkwrap.mjs`). An install takes all 8 WebRTC platform builds and keeps the pfs packages nested: npm installs every entry of a shipped shrinkwrap and nothing else, so a cut file gives 0 builds (tested in pfs). |
+| 26 | Published PDF (2026-12-14) | Publishing `NNNN.pdf` commits the job. Cancel-Job is refused once publishing starts; recovery completes an unfinished job whose PDF exists (`tla/JobSpool.tla`). |
 
 Earlier open questions 6 (`orientation-requested` for PDF/PWG) and 7 (TLA+ timing) stay open; 7 is placed in the release
 increment below.
@@ -300,7 +301,8 @@ Each ends with `pre-commit run --all` and one commit per repository; nothing is 
     job state follows the result.
 
 10. **Release preparation:** README with limits and accepted risks, TLA+ model of the station queue (many senders,
-    reconnects, no double print, every file gets one result), your decision on the security review.
+    reconnects, no double print, every file gets one result), your decision on the security review. The IPP job spool
+    already has its model: `tla/check.sh` runs `tla/JobSpool.tla` and its mutants.
 
 ## pfs transition (done, 2026-12-14)
 

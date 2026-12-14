@@ -389,6 +389,8 @@ async function spoolDocument(
     );
     return fail(req, Status.badRequest, "Upload interrupted.");
   }
+  if (got.kind === "closed")
+    return fail(req, Status.notPossible, "Job was closed during the upload.");
   return undefined;
 }
 
@@ -471,6 +473,8 @@ async function sendDocument(
   if (formatError) return formatError;
   const format = str(find(op, "document-format")) ?? rec.format;
   const empty = await body.empty();
+  if (isTerminal(rec.state))
+    return fail(req, Status.notPossible, "Job is not accepting documents.");
   if (rec.received && !empty) {
     return fail(
       req,
@@ -524,7 +528,8 @@ async function cancelJob(ctx: Context, req: Message): Promise<Message> {
   if (!("state" in rec)) return rec;
   if (isTerminal(rec.state))
     return fail(req, Status.notPossible, "Job is already finished.");
-  await ctx.jobs.cancel(rec);
+  if (!(await ctx.jobs.cancel(rec)))
+    return fail(req, Status.notPossible, "Job is already being published.");
   return reply(req, Status.ok);
 }
 
