@@ -100,3 +100,8 @@ export async function matches(at: Address, user: string): Promise<boolean> {
         at.kind === "words" &&
         own.words.join(" ") === at.words.join(" ");
 }
+
+/** The address as a link fragment value: the code, or the words joined by hyphens. */
+export function value(at: Address): string {
+  return at.kind === "code" ? at.id : at.words.join("-");
+}

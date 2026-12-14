@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { create } from "peer-file-send/core/id.js";
-import { address } from "../core/code.js";
-import { kept, read, value } from "./fragment.js";
+import { address, value } from "../core/code.js";
+import { kept, read } from "./fragment.js";
 
 const user = "Tq8m3ZpL0aXv7KcN2bWd9e";
 

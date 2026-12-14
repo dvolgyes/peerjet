@@ -11,7 +11,7 @@ import type { Store } from "peer-file-send/web/prefs.js";
 import { size } from "peer-file-send/web/progress.js";
 import { draw } from "peer-file-send/web/draw.js";
 import { a4, defaults as job } from "../convert/settings.js";
-import type { Address, Form } from "../core/code.js";
+import { type Address, type Form, value } from "../core/code.js";
 import {
   add,
   decisions,
@@ -26,7 +26,6 @@ import { names } from "../core/kind.js";
 import { type Blocked, open, type Station } from "../link/station.js";
 import { convert, limits as pages } from "./convert.js";
 import { button, byId, make } from "./dom.js";
-import { value } from "./fragment.js";
 import { Sheet } from "./print.js";
 
 /** What the station view needs from the page. */

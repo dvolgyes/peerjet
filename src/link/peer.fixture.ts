@@ -7,12 +7,13 @@
  * and for `sender` and `fake` the station code; `station` also takes its
  * sender limit. A sender's `add NAME SIZE [KIND]` sends random bytes after
  * the header of KIND (`pdf` by default); `forge NAME SIZE` declares random
- * bytes a PDF, and `cancel FILE` withdraws a file. A station takes `open
+ * bytes a PDF, `file NAME KIND PATH` sends the file at PATH, and `cancel FILE` withdraws a file. A station takes `open
  * [TOKEN FILE OUTCOME]` (with a decision that its page stored), `close` (it
  * can open again with the same key) and `decide TOKEN FILE OUTCOME`. Commands arrive as lines on stdin; events leave as lines on
  * stdout that start with `@ `. The end of stdin makes the peer leave.
  */
 import { createHash, randomBytes } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import type { Relays } from "peer-file-send/p2p/config.js";
 import { backends } from "peer-file-send/cli/backend.js";
@@ -99,7 +100,8 @@ async function client(id: string, run: Run[]): Promise<() => Promise<void>> {
     ...base,
     address: code(id),
     events: {
-      state: (file, state) => emit("state", file, state),
+      state: (file, state, reason) =>
+        emit("state", file, state, ...(reason === undefined ? [] : [reason])),
       station: (name) => emit("station", name ?? "-"),
       busy: () => emit("busy"),
       problem: (text) => emit("problem", text),
@@ -108,6 +110,11 @@ async function client(id: string, run: Run[]): Promise<() => Promise<void>> {
   emit("token", s.token);
   run.push(([verb, name = "", size = "0", word = "pdf"]) => {
     if (verb === "cancel") s.cancel(Number(name));
+    const real = kinds.find((k) => k === size);
+    if (verb === "file" && real !== undefined)
+      void readFile(word).then((data) =>
+        emit("added", s.add({ name, kind: real, data }), hex(data)),
+      );
     const kind = kinds.find((k) => k === word);
     if ((verb !== "add" && verb !== "forge") || kind === undefined) return;
     const data = new Uint8Array(randomBytes(Number(size)));

@@ -3,24 +3,7 @@
  * after an error, or at the time limit. A hostile document can then cost at most one worker and its time.
  */
 
-import type { Limits } from "../convert/types.js";
-import type { Kind } from "../core/protocol.js";
-import type { JobSettings } from "../ipp/template.js";
-
-export type Request = {
-  readonly kind: Kind;
-  readonly data: Uint8Array<ArrayBuffer>;
-  readonly settings: JobSettings;
-  readonly limits: Limits;
-};
-
-export type Reply =
-  | {
-      readonly kind: "ok";
-      readonly pdf: Uint8Array<ArrayBuffer>;
-      readonly pages: number;
-    }
-  | { readonly kind: "error"; readonly message: string };
+import type { Reply, Request } from "../convert/job.js";
 
 export { limits } from "../convert/types.js";
 

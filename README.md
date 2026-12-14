@@ -27,6 +27,16 @@ Public relays only introduce the browsers to each other; strict NATs on both sid
 senders and 20 files each; PDF up to 256 MB and 1000 pages; images up to 64 MB and 10000 × 10000 px. Tested in Chromium
 and Firefox, not in Safari.
 
+## Command line: print station
+
+```sh
+npx peerjet station --new-key station.key   # later runs: --key station.key keeps the same code
+```
+
+The station writes the sender link to stdout and shows its QR code and words on stderr. It prints each received file
+with `lp` at once, with no question, so anyone with the code can print. `--per-minute` (default 10) limits this, and
+`--printer` chooses a CUPS printer (`--list-printers`). Ctrl+C lets the running print finish, then stops.
+
 ## Command line: virtual IPP printer
 
 ```sh

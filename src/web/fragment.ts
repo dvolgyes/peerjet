@@ -51,8 +51,3 @@ export async function read(hash: string): Promise<Fragment> {
   if ("error" in found) return { kind: "error", error: found.error };
   return { kind: "sender", at: found.at };
 }
-
-/** The fragment value of an address. */
-export function value(at: Address): string {
-  return at.kind === "code" ? at.id : at.words.join("-");
-}

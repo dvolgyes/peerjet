@@ -4,6 +4,7 @@
     "src/**/*.fixture.ts",
     "src/web/main.ts",
     "src/web/worker.ts",
+    "src/station/worker.ts",
     "tests/browser/*.spec.ts"
   ],
   "project": ["src/**/*.ts", "scripts/**/*.mjs", "tests/**/*.ts"],

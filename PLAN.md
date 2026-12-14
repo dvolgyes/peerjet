@@ -39,6 +39,7 @@ This document is the reference plan for all stages; update it when a decision ch
 | 26 | Published PDF (2026-12-14) | Publishing `NNNN.pdf` commits the job. Cancel-Job is refused once publishing starts; recovery completes an unfinished job whose PDF exists (`tla/JobSpool.tla`). |
 | 27 | Reprint guard (2026-12-14) | A station reload must not bring a printed file back to the operator without a warning. The station tab keeps the operator's decisions and the SHA-256 of each file whose print started, for 1 hour, in session storage; the queue answers re-offers from the decisions, and the page warns before a second print of the same file. The sender never sends a hash, and the station never prints from a stored file. |
 | 28 | Kept code (2026-12-14) | The web page has no "Keep this code" option and no key field: each web station has a new code. Only the CLI station keeps a code, with its key file. |
+| 29 | Silent CLI printing (2026-12-14) | The CLI station prints each received file with `lp` at once, with no operator question. Anyone who has the code can print; the controls are the key-bound code, `--per-minute` (default 10; the station declines a file over it), the converter limits and the stderr job log. "Printed" means that CUPS accepted the job, not that paper came out. |
 
 Earlier open questions 6 (`orientation-requested` for PDF/PWG) and 7 (TLA+ timing) stay open; 7 is placed in the release
 increment below.
@@ -306,8 +307,13 @@ Each ends with `pre-commit run --all` and one commit per repository; nothing is 
     deployment tag rule `v*` if the environment allows only some branches. To deploy a release again, run the Pages
     workflow by hand and pick its tag under "Use workflow from".
 
-08. **CLI station** (later): terminal QR, `--key` and `--new-key`, `lp`, `--printer`, `--list-printers`. Check: e2e with
-    a fake `lp` on `PATH`, then one real print to a CUPS queue that points at the peerjet IPP spool.
+08. **CLI station** (done, 2026-12-14): `peerjet station` with terminal QR, `--key` and `--new-key`, `lp`, `--printer`,
+    `--list-printers`, `--per-minute` and silent printing (decision 29). Files print one at a time; each is converted in
+    a new worker thread with a heap limit and a 120 s time limit. The first SIGINT or SIGTERM lets the running print
+    finish, fails the waiting files, leaves the room and exits with 0; a second signal exits at once. Check:
+    `station/station.test.ts` runs the CLI with a fake `lp` and `lpstat` on `PATH` (print, forged file, per-minute
+    limit, Ctrl+C during a print, SIGTERM and the same code from the key file, unknown printer, printer list), and one
+    real print went through CUPS to the queue `VirtualPDF`, which points at the peerjet IPP spool.
 
 09. **IPP bridge** (later): `peerjet ipp --station CODE`. Check: `ipptool` print-job → CLI station → fake `lp`; the IPP
     job state follows the result.
