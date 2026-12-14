@@ -120,16 +120,22 @@ npm run knip
 `tsc` compiles `src/` to `dist/`, and `node --test` runs the compiled `*.test.js` files. The package does not ship the
 test files.
 
+`npm run build:web` builds the station and sender page into `site/`. `npm run test:browser` builds it and runs the
+Playwright tests in Chromium and Firefox against a local relay hub. Install the browsers once with
+`npx playwright install chromium firefox`.
+
+The Pages workflow deploys `site/` to GitHub Pages after CI passes for a push to `main`. It needs Settings → Pages →
+Source set to "GitHub Actions" once.
+
 ## Release
 
 The `version` field in `package.json` is the single source of the version. A pushed tag `v<version>` starts the release
-workflow.
+workflow. `./build.sh` stops if a tracked file has changes or `npm audit` finds an advisory. Then it sets the next patch
+version, or the version that you give (`./build.sh 0.2.0`), commits it, and makes the tag. It pushes nothing:
 
 ```sh
-version=$(npm version patch --no-git-tag-version | tr -d v)
-git commit -am "Release $version"
-git tag "v$version"
-git push --atomic origin main "v$version"
+./build.sh
+git push && git push origin v<version>
 ```
 
 A version is `MAJOR.MINOR.PATCH` in digits only, such as `1.4.2`. The release workflow ignores other tags and rejects
@@ -138,6 +144,15 @@ other versions.
 The release workflow runs CI, checks that the tag names the package version, builds the package tarball with `npm pack`,
 and creates a GitHub release with it.
 
-The workflow publishes to npm only when the repository variable `NPM_PUBLISH` is `true`. Before that, publish the
-package once by hand with `npm ci && npm run build && npm publish --access public`. Then register this repository as a
-trusted publisher of the package on npmjs.com, with the workflow `release.yml` and the environment `npm`.
+The npm job runs only when the repository variable `NPM_PUBLISH` is `true`, in the GitHub environment `npm`. It
+publishes the tarball of the GitHub release with provenance. npm tries trusted publishing (OIDC) first and uses the
+`NPM_TOKEN` secret only when that fails.
+
+1. First release: make a granular npm access token that can publish new packages. Store it as the secret `NPM_TOKEN` of
+   the environment `npm`, set `NPM_PUBLISH` to `true`, and release.
+2. On npmjs.com, in the settings of the package `peerjet`, add a trusted publisher: GitHub Actions, repository
+   `dvolgyes/peerjet`, workflow `release.yml`, environment `npm`. npm does not check the entry when you save it.
+3. Delete the `NPM_TOKEN` secret and revoke the token, so that the next release can publish only with OIDC. Release
+   within 2 days of step 2: a trusted publisher with no successful publish in that time expires.
+4. When that release is on npm, set the publishing access of the package to "Require two-factor authentication and
+   disallow tokens".

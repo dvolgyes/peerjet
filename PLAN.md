@@ -249,8 +249,24 @@ Each ends with `pre-commit run --all` and one commit per repository; nothing is 
     `peer-file-send/build/web.js` makes the page: `build()` in library mode, with the extra CSP source `frame-src blob:`
     for the print frame. `build/licenses.js` makes the licence list, and `build/serve.js` serves the page in the tests.
     The page imports `web/*.js` for the scanner, the QR drawing, the theme, help, install and progress. The tests use
-    the `testing/fixtures.js` Playwright fixtures and `testing/bridge.js`.
-07. **Pages deployment** workflow (pinned actions), when you ask to push.
+    the `testing/fixtures.js` Playwright fixtures and `testing/bridge.js`. Result (done): `src/web/` has the home,
+    station and sender views; conversion runs in a module worker with the vendored pdf-lib build, because module workers
+    ignore the import map. `scripts/web.mjs` stages only the modules that the page and the worker import and calls the
+    pfs `build()`; the CSP adds `frame-src blob:` and `img-src blob:`. The npm package leaves out `dist/web` and the
+    test fixture. Checks: 8 Playwright tests in each browser (page, licences, PNG/JPEG/broken-PDF conversion, two
+    senders with print and decline, kept code with a wrong and a right key, a late file channel, a closed file channel).
+    The tests found two session defects, now fixed with a test each: the station sent `accept` before its file channel
+    was open, so its `done` reply was lost and the sender stayed at "Sending" (2 to 4 of 40 Chromium runs); and a sender
+    whose send ended `closed` or `failed` stayed at "Sending" and kept the dead channel. After the fixes: the two-sender
+    test 40/40 in Chromium, the suite 3 times 54/54, `npm test` 114/114. Limits: the tests replace `print()` with a
+    recorder, so the print dialog is not tested; Safari is not tested; `folio/` is still not in the repository.
+07. **Pages deployment** workflow (pinned actions), when you ask to push. Result (done, not yet run on GitHub):
+    `pages.yml` builds `site/` from the commit that CI passed for a push to `main` of this repository, or by hand, and
+    deploys it; only the deploy job has `pages: write` and `id-token: write`. CI has a browser job. The release npm job
+    gives `NPM_TOKEN` to npm, which uses trusted publishing first, and publishes the release tarball with provenance;
+    `build.sh` makes the version commit and tag. Checks: actionlint, the workflow schema, and zizmor (offline; the
+    `workflow_run` finding is suppressed with the push and repository checks; 2 low findings remain). `build.sh` in a
+    throwaway clone refused a changed file and the version `1.2`, and tagged `v0.1.1`.
 08. **CLI station** (later): terminal QR, `--key` and `--new-key`, `lp`, `--printer`, `--list-printers`. Check: e2e with
     a fake `lp` on `PATH`, then one real print to a CUPS queue that points at the peerjet IPP spool.
 09. **IPP bridge** (later): `peerjet ipp --station CODE`. Check: `ipptool` print-job → CLI station → fake `lp`; the IPP
