@@ -124,8 +124,10 @@ test files.
 Playwright tests in Chromium and Firefox against a local relay hub. Install the browsers once with
 `npx playwright install chromium firefox`.
 
-The Pages workflow deploys `site/` to GitHub Pages after CI passes for a push to `main`. It needs Settings → Pages →
-Source set to "GitHub Actions" once.
+The release workflow deploys `site/` of the release tag to GitHub Pages, after the GitHub release. A push to `main` does
+not change the page. To deploy a release again, run the Pages workflow by hand and pick its tag under "Use workflow
+from". Set these once: Settings → Pages → Source to "GitHub Actions", and, in Settings → Environments → `github-pages`,
+a deployment tag rule `v*` if the environment allows only some branches.
 
 ## Release
 

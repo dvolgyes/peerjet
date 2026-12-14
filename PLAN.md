@@ -261,12 +261,12 @@ Each ends with `pre-commit run --all` and one commit per repository; nothing is 
     test 40/40 in Chromium, the suite 3 times 54/54, `npm test` 114/114. Limits: the tests replace `print()` with a
     recorder, so the print dialog is not tested; Safari is not tested; `folio/` is still not in the repository.
 07. **Pages deployment** workflow (pinned actions), when you ask to push. Result (done, not yet run on GitHub):
-    `pages.yml` builds `site/` from the commit that CI passed for a push to `main` of this repository, or by hand, and
-    deploys it; only the deploy job has `pages: write` and `id-token: write`. CI has a browser job. The release npm job
-    gives `NPM_TOKEN` to npm, which uses trusted publishing first, and publishes the release tarball with provenance;
-    `build.sh` makes the version commit and tag. Checks: actionlint, the workflow schema, and zizmor (offline; the
-    `workflow_run` finding is suppressed with the push and repository checks; 2 low findings remain). `build.sh` in a
-    throwaway clone refused a changed file and the version `1.2`, and tagged `v0.1.1`.
+    `pages.yml` builds `site/` from a release tag and deploys it; the release workflow calls it after the GitHub
+    release, and a run by hand takes a tag. A push to `main` does not change the page. Only the deploy job has
+    `pages: write` and `id-token: write`. CI has a browser job. The release npm job gives `NPM_TOKEN` to npm, which uses
+    trusted publishing first, and publishes the release tarball with provenance; `build.sh` makes the version commit and
+    tag. Checks: actionlint, the workflow schema, and zizmor (offline; 3 low findings remain, none above low).
+    `build.sh` in a throwaway clone refused a changed file and the version `1.2`, and tagged `v0.1.1`.
 08. **CLI station** (later): terminal QR, `--key` and `--new-key`, `lp`, `--printer`, `--list-printers`. Check: e2e with
     a fake `lp` on `PATH`, then one real print to a CUPS queue that points at the peerjet IPP spool.
 09. **IPP bridge** (later): `peerjet ipp --station CODE`. Check: `ipptool` print-job → CLI station → fake `lp`; the IPP
