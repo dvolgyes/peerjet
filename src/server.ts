@@ -38,6 +38,7 @@ export interface Printer {
   uri: string;
   jobs: Jobs;
   spool: Spool;
+  /** Stop serving, then wait for the job record writes that have started. */
   close(): Promise<void>;
 }
 
@@ -326,6 +327,7 @@ export async function startPrinter(o: ServerOptions): Promise<Printer> {
         server.close(() => ok());
         server.closeAllConnections();
       });
+      await spool.settle();
     },
   };
 }

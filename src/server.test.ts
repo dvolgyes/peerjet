@@ -500,6 +500,16 @@ void test("a corrupt job record is skipped and the other jobs load", async () =>
   }
 });
 
+void test("close waits for the job record writes that started before it", async () => {
+  const p = await start("drain");
+  const saved = p.spool.save(draft(7)).then(() => "saved");
+  await p.close();
+  assert.equal(
+    await Promise.race([saved, Promise.resolve("pending")]),
+    "saved",
+  );
+});
+
 void test("a job-name with controls is filtered and truncated at a character boundary", async () => {
   const p = await start("names");
   try {

@@ -292,6 +292,11 @@ export class Spool {
     await rm(this.outputPath(id), { force: true });
   }
 
+  /** Wait until every record write that has started is finished, failed writes included. */
+  async settle(): Promise<void> {
+    await Promise.allSettled(this.writes.values());
+  }
+
   /** Remove a job record. */
   async forget(id: number): Promise<void> {
     await this.writes.get(id)?.catch(() => {});
