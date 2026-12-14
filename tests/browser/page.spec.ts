@@ -55,3 +55,25 @@ test("a scan without a camera returns to the entry with the reason", async ({
   await expect(field).toBeFocused();
   await expect(field).toHaveValue("kept");
 });
+
+test("the home heading is one centered line above wide centered tickets", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("./");
+  const box = async (s: string) => {
+    const b = await page.locator(s).boundingBox();
+    if (b === null) throw new Error(`${s} is not shown`);
+    return b;
+  };
+  const head = await box(".home h1");
+  const tickets = await box(".tickets");
+  const size = await page
+    .locator(".home h1")
+    .evaluate((e) => Number.parseFloat(getComputedStyle(e).fontSize));
+  expect(head.height).toBeLessThan(size * 1.5);
+  expect(head.y + head.height).toBeLessThanOrEqual(tickets.y);
+  expect(Math.abs(head.x + head.width / 2 - 640)).toBeLessThan(40);
+  expect(Math.abs(tickets.x + tickets.width / 2 - 640)).toBeLessThan(2);
+  expect(tickets.width).toBeGreaterThanOrEqual(750);
+});
