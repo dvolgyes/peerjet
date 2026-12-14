@@ -3,6 +3,7 @@ import { flow, type Received, receive } from "peer-file-send/core/transfer.js";
 import { type Identity, join, type Room } from "peer-file-send/p2p/room.js";
 import { type Line, wire } from "peer-file-send/p2p/wire.js";
 import { type Address, address, type Form, room } from "../core/code.js";
+import { kindOf, names } from "../core/kind.js";
 import {
   type Control,
   control,
@@ -53,7 +54,8 @@ export const impostor =
 
 /**
  * Opens a print station: it greets every peer, takes senders as the queue allows, receives each accepted file into
- * memory with the peer-file-send transfer, and reports it when it is whole.
+ * memory with the peer-file-send transfer, and reports it when it is whole and its leading bytes match its offered
+ * kind. The converters check the rest of the content.
  */
 export async function open(o: Options): Promise<Station> {
   const queue = new Queue(o.limits);
@@ -86,6 +88,16 @@ export async function open(o: Options): Promise<Station> {
     data: Uint8Array,
     got: Received,
   ) => {
+    if (got.type === "done" && got.complete && kindOf(data) !== offer.kind) {
+      post(
+        queue.failed(
+          peer,
+          offer.file,
+          `The file is not a ${names[offer.kind]} file`,
+        ),
+      );
+      return;
+    }
     if (got.type === "done" && got.complete) {
       const item = queue.arrived(peer, offer.file);
       if (item !== undefined) o.events.held(item, data);

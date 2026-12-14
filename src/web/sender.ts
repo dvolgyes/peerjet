@@ -11,7 +11,7 @@ import { type Kind, limits as sizes } from "../core/protocol.js";
 import { open, type Sender } from "../link/sender.js";
 import { button, byId, make } from "./dom.js";
 import { parse } from "./fragment.js";
-import { kindOf } from "./kind.js";
+import { kindOf } from "../core/kind.js";
 
 type Stage = "scan" | "send";
 

@@ -114,6 +114,21 @@ void test("three senders in parallel: every file arrives byte-equal and once, ev
   assert.deepEqual(desk.all("warn"), []);
 });
 
+void test("a file whose bytes are not its declared kind fails at its sender, and the station never holds it", async (t) => {
+  const net = await relays(t);
+  const desk = await peer(t, net, "station", "8");
+  desk.send("open");
+  const c = await peer(t, net, "sender", code(desk));
+  c.send("forge forged.pdf 1000");
+  c.send("add real.pdf 1000");
+  await until(() => desk.all("held").length === 1, "the real file");
+  await until(() => state(c, "1") === "failed", "the forged file's result");
+  assert.deepEqual(
+    desk.all("held").map(([, file]) => file),
+    ["2"],
+  );
+});
+
 void test("a sender over the sender limit gets busy and sends nothing", async (t) => {
   const net = await relays(t);
   const desk = await peer(t, net, "station", "2");

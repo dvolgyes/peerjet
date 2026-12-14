@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { offline as test } from "peer-file-send/testing/fixtures.js";
-import { pdf, png } from "./files.ts";
+import { huge, pdf, png } from "./files.ts";
 import { cut } from "./cut.ts";
 import { late } from "./late.ts";
 import { prints, record } from "./print.ts";
@@ -81,6 +81,28 @@ test("two senders send files, and the station prints one and declines one", asyn
   await photo.getByRole("button", { name: "Decline" }).click();
   await expect(row(second, "photo.png")).toContainText("Declined");
   await expect(desk.locator("iframe.sheet")).toHaveCount(0);
+});
+
+test("an image over the pixel limit fails at the station, and the station never shows it", async ({
+  context,
+}) => {
+  test.setTimeout(60_000);
+  const desk = await context.newPage();
+  const words = await station(desk);
+  const sender = await context.newPage();
+  await connect(sender, words, "./send/");
+  await sender
+    .locator("#pick")
+    .setInputFiles([
+      { name: "huge.png", mimeType: "image/png", buffer: huge(30_000, 30_000) },
+    ]);
+  await sender.locator("#send").click();
+  const held = row(desk, "huge.png");
+  await expect(held).toContainText("Failed: PNG is too large", {
+    timeout: 30_000,
+  });
+  await expect(held.locator("img")).toHaveCount(0);
+  await expect(row(sender, "huge.png")).toContainText("Failed");
 });
 
 test("a kept station reopens with the same code after its key is entered", async ({

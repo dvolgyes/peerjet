@@ -5,7 +5,8 @@
  * setup under load (PLAN.md, increment 05), so each peer of a test runs here.
  * Arguments: the role (`station`, `sender` or `fake`), the relays as JSON,
  * and for `sender` and `fake` the station code; `station` also takes its
- * sender limit. Commands arrive as lines on stdin; events leave as lines on
+ * sender limit. A sender's `add NAME SIZE` sends random bytes after a PDF
+ * header; `forge NAME SIZE` declares random bytes a PDF. Commands arrive as lines on stdin; events leave as lines on
  * stdout that start with `@ `. The end of stdin makes the peer leave.
  */
 import { createHash, randomBytes } from "node:crypto";
@@ -23,6 +24,7 @@ import { open as station } from "./station.js";
 type Run = (words: string[]) => void;
 
 const outcomes: readonly Outcome[] = ["printed", "declined", "failed"];
+const header = new TextEncoder().encode("%PDF-");
 const [role = "", net = "{}", arg = ""] = process.argv.slice(2);
 const relays: Relays = JSON.parse(net);
 const polyfill = await backends["webrtc-node"]();
@@ -85,8 +87,9 @@ async function client(id: string, run: Run[]): Promise<() => Promise<void>> {
   });
   emit("token", s.token);
   run.push(([verb, name = "", size = "0"]) => {
-    if (verb !== "add") return;
+    if (verb !== "add" && verb !== "forge") return;
     const data = new Uint8Array(randomBytes(Number(size)));
+    if (verb === "add") data.set(header);
     emit("added", s.add({ name, kind: "pdf", data }), hex(data));
   });
   return () => s.leave();

@@ -1,6 +1,6 @@
 /**
  * The station view: it opens a print station session, shows its code, converts each held file in a worker, and
- * prints it through the browser (ADR 0001). The operator decides each file; the decision goes to its sender.
+ * prints it through the browser (ADR 0001). The page shows an image only after its conversion checked it. The operator decides each file; the decision goes to its sender.
  */
 
 import { defaults as relays, stun } from "peer-file-send/p2p/config.js";
@@ -16,6 +16,7 @@ import { a4, defaults as job } from "../convert/settings.js";
 import type { Address, Form } from "../core/code.js";
 import { limits as sizes, type Outcome } from "../core/protocol.js";
 import { defaults as limits, type Item } from "../core/queue.js";
+import { names } from "../core/kind.js";
 import { open, type Station } from "../link/station.js";
 import { convert, limits as pages } from "./convert.js";
 import { button, byId, make } from "./dom.js";
@@ -36,6 +37,7 @@ interface Entry {
   readonly status: HTMLElement;
   readonly actions: HTMLElement;
   readonly thumb?: string;
+  readonly mark: HTMLElement;
   data: Uint8Array<ArrayBuffer> | undefined;
   sheet?: Sheet;
   done: boolean;
@@ -162,6 +164,12 @@ export async function station(
       finish(e, "failed", reply.message.slice(0, sizes.reason));
       return;
     }
+    if (e.thumb !== undefined) {
+      const img = make("img", "thumb");
+      img.src = e.thumb;
+      img.alt = "";
+      e.mark.replaceWith(img);
+    }
     const sheet = new Sheet(reply.pdf, e.item.name);
     e.sheet = sheet;
     e.status.textContent = `${reply.pages} ${reply.pages === 1 ? "page" : "pages"}, ready to print`;
@@ -180,12 +188,8 @@ export async function station(
         : URL.createObjectURL(
             new Blob([new Uint8Array(data)], { type: `image/${item.kind}` }),
           );
-    if (thumb !== undefined) {
-      const img = make("img", "thumb");
-      img.src = thumb;
-      img.alt = "";
-      row.append(img);
-    } else row.append(make("span", "thumb pdf", "PDF"));
+    const mark = make("span", "thumb", names[item.kind]);
+    row.append(mark);
     const text = make("div", "text");
     const who =
       item.sender === undefined ? "" : ` · from ${item.sender} (not verified)`;
@@ -205,6 +209,7 @@ export async function station(
       status,
       actions,
       ...(thumb === undefined ? {} : { thumb }),
+      mark,
       data: new Uint8Array(data),
       done: false,
     };
