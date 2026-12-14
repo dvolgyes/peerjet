@@ -58,7 +58,7 @@ jobs:
         run: npm run coverage
 
   browser:
-    name: Browser tests (Chromium and Firefox)
+    name: Browser tests (Chromium, Firefox and WebKit)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -70,7 +70,7 @@ jobs:
           cache: npm
       - name: Install the locked dependencies
         run: npm ci
-      - name: Install Chromium and Firefox with their system libraries
-        run: npx playwright install --with-deps chromium firefox
+      - name: Install Chromium, Firefox and WebKit with their system libraries
+        run: npx playwright install --with-deps chromium firefox webkit
       - name: Build the site and run the page tests against the local relay hub
         run: npm run test:browser

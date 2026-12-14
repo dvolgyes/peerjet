@@ -280,7 +280,8 @@ Each ends with `pre-commit run --all` and one commit per repository; nothing is 
     was open, so its `done` reply was lost and the sender stayed at "Sending" (2 to 4 of 40 Chromium runs); and a sender
     whose send ended `closed` or `failed` stayed at "Sending" and kept the dead channel. After the fixes: the two-sender
     test 40/40 in Chromium, the suite 3 times 54/54, `npm test` 114/114. Limits: the tests replace `print()` with a
-    recorder, so the print dialog is not tested; Safari is not tested; `folio/` is still not in the repository.
+    recorder, so the print dialog is not tested; Safari is not tested (since 2026-12-14 the suite also runs in WebKit);
+    `folio/` is still not in the repository.
 
 07. **Pages deployment** workflow (pinned actions), when you ask to push. Result (done, not yet run on GitHub):
     `pages.yml` builds `site/` from a release tag and deploys it; the release workflow calls it after the GitHub
@@ -361,7 +362,8 @@ with no pfs checkout next to it passed `npm ci` and `npm test` (106/106). `npm a
 - Playwright (Chromium, Firefox) for both pages; the real print dialog by hand in Chromium (Chrome automation) and
   Firefox (owner).
 - Manual: one phone sender to one desktop station through the public relays.
-- Limits: Safari not tested; public relays and NAT not reproducible in tests; physical print output not verifiable.
+- Limits: the browser suite runs in Playwright's WebKit on Linux, not in Safari on macOS or iOS; public relays and NAT
+  not reproducible in tests; physical print output not verifiable.
 
 ## Critical files
 

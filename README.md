@@ -24,8 +24,8 @@ proof of concept.
 3. Pick files and send them. The station prints or declines each file, and the sender sees the result.
 
 Public relays only introduce the browsers to each other; strict NATs on both sides can block the connection. Limits: 8
-senders and 20 files each; PDF up to 256 MB and 1000 pages; images up to 64 MB and 10000 × 10000 px. Tested in Chromium
-and Firefox, not in Safari.
+senders and 20 files each; PDF up to 256 MB and 1000 pages; images up to 64 MB and 10000 × 10000 px. Tested in Chromium,
+Firefox and WebKit (the Safari engine, on Linux), not in Safari itself.
 
 ## Command line: print station
 
