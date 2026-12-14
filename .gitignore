@@ -142,3 +142,5 @@ mnt/
 
 # Written only by the release (scripts/shrinkwrap.mjs)
 npm-shrinkwrap.json
+
+/tmp/

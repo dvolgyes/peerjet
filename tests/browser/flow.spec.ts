@@ -15,8 +15,8 @@ async function station(page: Page): Promise<string> {
   return words.join("-");
 }
 
-async function connect(page: Page, words: string): Promise<void> {
-  await page.goto(`./#${words}`);
+async function connect(page: Page, words: string, at = "./"): Promise<void> {
+  await page.goto(`${at}#${words}`);
   await expect(page.locator("#sender-state")).toHaveText("Connected", {
     timeout: 30_000,
   });
@@ -36,7 +36,7 @@ test("two senders send files, and the station prints one and declines one", asyn
   const first = await context.newPage();
   const second = await context.newPage();
   await connect(first, words);
-  await connect(second, words);
+  await connect(second, words, "./send/");
 
   await first.locator("#pick").setInputFiles([
     { name: "report.pdf", mimeType: "application/pdf", buffer: await pdf(2) },

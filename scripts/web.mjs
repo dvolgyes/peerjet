@@ -1,4 +1,5 @@
 /* oxlint-disable no-await-in-loop -- the module graph is read depth first, one file at a time */
+import { createHash } from "node:crypto";
 import { access, cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,6 +12,8 @@ import { licenses } from "./licenses.mjs";
  * on a node: import or on a bare specifier that the page's import map lacks. Module workers do not use the page's
  * import map, so the worker's modules may have no bare specifier: pdf-lib becomes a relative path to its
  * self-contained ES module build.
+ * The pages print-station/ and send/ are copies of index.html one folder down: their relative URLs and import map
+ * get "../", the CSP gets the hash of that import map, and the service worker stores them too.
  */
 
 const at = (path) => fileURLToPath(new URL(path, import.meta.url));
@@ -51,7 +54,9 @@ async function graph(entry, worker) {
         target = relative(dirname(file), vendored).replaceAll(sep, "/");
         if (!target.startsWith(".")) target = `./${target}`;
       } else if (name.startsWith("node:"))
-        throw new Error(`${file} imports ${name}; the page has no Node modules`);
+        throw new Error(
+          `${file} imports ${name}; the page has no Node modules`,
+        );
       else if (worker || !name.startsWith("peer-file-send/"))
         throw new Error(
           `${file} imports ${name}, which ${worker ? "a worker" : "the import map"} cannot resolve`,
@@ -66,6 +71,23 @@ async function graph(entry, worker) {
   };
   await visit(entry);
   return files;
+}
+
+/** The CSP source that allows an inline script `text`. */
+const hash = (text) =>
+  `'sha256-${createHash("sha256").update(text).digest("base64")}'`;
+
+/** `html`, the root page, as a page one folder down. */
+function nest(html) {
+  const map = /<script type="importmap">(.*?)<\/script>/s.exec(html)?.[1];
+  if (map === undefined) throw new Error("index.html has no import map");
+  const deeper = map.replaceAll('"./', '"../');
+  if (!html.includes(hash(map)))
+    throw new Error("the CSP of index.html lacks the import map hash");
+  return html
+    .replace(hash(map), hash(deeper))
+    .replace(map, deeper)
+    .replace(/\b(href|src)="(?![a-z]+:|#|\/|\.\.\/)/g, '$1="../');
 }
 
 const files = new Map([
@@ -102,4 +124,18 @@ await build({
   csp: { "frame-src": ["blob:"], "img-src": ["blob:"] },
   copies,
 });
+const pages = ["print-station", "send"];
+const html = await readFile(join(site, "index.html"), "utf8");
+for (const name of pages) {
+  await mkdir(join(site, name));
+  await writeFile(join(site, name, "index.html"), nest(html));
+}
+const worker = await readFile(join(site, "sw.js"), "utf8");
+const list = /const files = (\[.*?\]);/.exec(worker);
+if (list === null) throw new Error("sw.js has no file list");
+const listed = JSON.stringify([
+  ...JSON.parse(list[1]),
+  ...pages.map((name) => `${name}/`),
+]);
+await writeFile(join(site, "sw.js"), worker.replace(list[1], listed));
 process.stderr.write(`built ${site} with ${files.size} modules\n`);

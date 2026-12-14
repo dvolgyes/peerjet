@@ -49,9 +49,9 @@ const labels: Readonly<Record<Outcome, string>> = {
   failed: "Failed",
 };
 
-/** The sender link of an address: this page with the code in its fragment. */
+/** The sender link of an address: the send page with the code in its fragment. */
 function link(at: Address): string {
-  return `${location.origin}${location.pathname}#${value(at)}`;
+  return new URL(`../../send/#${value(at)}`, import.meta.url).href;
 }
 
 /** Runs the station view with `identity` until the page closes. */

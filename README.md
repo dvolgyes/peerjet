@@ -24,9 +24,10 @@ PeerJet also has an optional command line for power users: today it is a virtual
 The page is static and needs no account or server of its own. GitHub Pages serves it from each release.
 
 1. On the device with the printer, open the page and choose "Open a print station". The station shows a QR code, its
-   code as words, and a link.
-2. On a phone or another computer, scan the QR code, open the link, or type the code. Pick PDF, PNG or JPEG files and
-   send them. The page does not send other files.
+   code as words, and a link. The `print-station/` page of the site opens a station at once, so it can be a bookmark.
+2. On a phone or another computer, scan the QR code, open the link, or type the code. The link opens the `send/` page of
+   the site; that page without a code asks for one. Pick PDF, PNG or JPEG files and send them. The page does not send
+   other files.
 3. The station holds each file and shows a preview. The operator prints it in the browser print dialog, or declines it.
    Each sender sees the result of each of its files.
 

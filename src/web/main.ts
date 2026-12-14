@@ -1,5 +1,6 @@
 /**
  * The peerjet page: the home view, or the station or the sender view that the fragment asks for (fragment.ts).
+ * Without a fragment, the print-station/ page opens a station and the send/ page the sender view.
  * Each device shows only its own view.
  */
 
@@ -56,11 +57,11 @@ async function start(): Promise<void> {
   });
   follow(root, store, label);
   label();
-  installable(
-    byId("install", HTMLButtonElement),
-    byId("install-hint"),
-    store !== undefined,
-  );
+  installable(byId("install", HTMLButtonElement), byId("install-hint"), false);
+  if (store !== undefined && "serviceWorker" in navigator)
+    navigator.serviceWorker
+      .register(new URL("../../sw.js", import.meta.url))
+      .catch((error: Error) => console.warn(error.message));
   help(
     byId("help", HTMLButtonElement),
     byId("help-dialog", HTMLDialogElement),
@@ -87,36 +88,48 @@ async function start(): Promise<void> {
 
   const found = await read(location.hash);
   if (found.kind === "sender") return send(found.at);
+  if (found.kind === "station") return unlock(found.at);
   if (found.kind === "error") {
     history.replaceState(null, "", location.pathname);
     tell(`The link is broken. ${found.error}`);
   }
-  if (found.kind !== "station") return show("home");
-  const at = found.at;
-  const form = formOf(at);
-  if (form === undefined) {
-    tell("This link holds no station code.");
-    return show("home");
-  }
-  const fail = byId("unlock-error");
-  byId("unlock-new").addEventListener("click", () => void operate(form, false));
-  const unlock = async () => {
-    const text = byId("unlock-key", HTMLInputElement).value.trim();
-    const identity = await importIdentity(text).then(
-      async (key) => ((await matches(at, key.userId)) ? key : "other"),
-      () => "broken" as const,
+  const place = /\/(print-station|send)\/(?:index\.html)?$/.exec(
+    location.pathname,
+  )?.[1];
+  if (place === "print-station") return operate("words", false);
+  if (place === "send") return send();
+  show("home");
+
+  async function unlock(at: Address): Promise<void> {
+    const form = formOf(at);
+    if (form === undefined) {
+      tell("This link holds no station code.");
+      return show("home");
+    }
+    const fail = byId("unlock-error");
+    byId("unlock-new").addEventListener(
+      "click",
+      () => void operate(form, false),
     );
-    fail.hidden = typeof identity !== "string";
-    if (identity === "broken") fail.textContent = "This is not a station key.";
-    else if (identity === "other")
-      fail.textContent = "This key belongs to another station code.";
-    else await operate(form, true, Promise.resolve(identity));
-  };
-  byId("unlock-form", HTMLFormElement).addEventListener("submit", (event) => {
-    event.preventDefault();
-    void unlock();
-  });
-  show("unlock");
+    const open = async () => {
+      const text = byId("unlock-key", HTMLInputElement).value.trim();
+      const identity = await importIdentity(text).then(
+        async (key) => ((await matches(at, key.userId)) ? key : "other"),
+        () => "broken" as const,
+      );
+      fail.hidden = typeof identity !== "string";
+      if (identity === "broken")
+        fail.textContent = "This is not a station key.";
+      else if (identity === "other")
+        fail.textContent = "This key belongs to another station code.";
+      else await operate(form, true, Promise.resolve(identity));
+    };
+    byId("unlock-form", HTMLFormElement).addEventListener("submit", (event) => {
+      event.preventDefault();
+      void open();
+    });
+    show("unlock");
+  }
 }
 
 void start();
